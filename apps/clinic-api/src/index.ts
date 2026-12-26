@@ -5,10 +5,23 @@ interface Env {
 
 type JsonRecord = Record<string, unknown>;
 
+const ALLOWED_ORIGINS = new Set([
+  "https://bishora.com",
+  "https://www.bishora.com",
+  "http://localhost:5173",
+]);
+
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
+
 const json = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
   });
 
 const error = (message: string, status: number, code: string) =>
@@ -16,10 +29,38 @@ const error = (message: string, status: number, code: string) =>
 
 const id = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`;
 
+const isRecord = (value: unknown): value is JsonRecord =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function isValidPhone(phone: string): boolean {
+  if (!/^\+?[0-9(][0-9 ()-]*[0-9]$/.test(phone)) return false;
+  const digitCount = phone.replace(/\D/g, "").length;
+  return digitCount >= 7 && digitCount <= 15;
+}
+
 async function tenantBySlug(db: D1Database, slug: string) {
   return db.prepare(
     "SELECT id, slug, name, timezone FROM tenants WHERE slug = ? AND status = 'active' LIMIT 1",
   ).bind(slug).first<{ id: string; slug: string; name: string; timezone: string }>();
+}
+
+type AppointmentReplay = { id: string; status: string; created_at: string };
+
+async function findPriorAppointment(
+  db: D1Database,
+  tenantId: string,
+  idempotencyKey: string,
+): Promise<AppointmentReplay | null> {
+  return db.prepare(
+    "SELECT id, status, created_at FROM appointments WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1",
+  ).bind(tenantId, idempotencyKey).first<AppointmentReplay>();
+}
+
+function replayResponse(prior: AppointmentReplay): Response {
+  return json({
+    appointment: { id: prior.id, status: prior.status, createdAt: prior.created_at },
+    repeated: true,
+  });
 }
 
 async function handle(request: Request, env: Env): Promise<Response> {
@@ -29,11 +70,12 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }
-  if (path === "/health" && request.method === "GET") {
+  if (path === "/health") {
+    if (request.method !== "GET") return error("Method not allowed.", 405, "METHOD_NOT_ALLOWED");
     return json({ ok: true, service: "bishora-clinic-api", environment: env.APP_ENV || "unknown" });
   }
 
-  const clinicMatch = path.match(/^\/api\/public\/clinics\/([a-z0-9-]+)(?:\/(doctors|slots|appointments))?$/);
+  const clinicMatch = path.match(/^\/api\/public\/clinics\/([a-z0-9-]+)(?:\/(doctors|services|slots|appointments))?$/);
   if (!clinicMatch) return error("Route not found.", 404, "NOT_FOUND");
 
   const [, slug, resource] = clinicMatch;
@@ -51,54 +93,85 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return json({ doctors: result.results });
   }
 
-  if (resource === "slots" && request.method === "GET") {
-    const doctorId = url.searchParams.get("doctorId");
-    const serviceId = url.searchParams.get("serviceId");
-    if (!doctorId || !serviceId) return error("doctorId and serviceId are required.", 400, "INVALID_QUERY");
+  if (resource === "services" && request.method === "GET") {
     const result = await env.DB.prepare(
-      `SELECT id, doctor_id AS doctorId, service_id AS serviceId, starts_at AS startsAt, ends_at AS endsAt
-       FROM appointment_slots
-       WHERE tenant_id = ? AND doctor_id = ? AND service_id = ? AND status = 'open' AND starts_at > ?
-       ORDER BY starts_at LIMIT 100`,
-    ).bind(tenant.id, doctorId, serviceId, new Date().toISOString()).all();
+      `SELECT id, name, duration_minutes AS durationMinutes, fee_minor AS feeMinor, currency
+       FROM services WHERE tenant_id = ? AND active = 1 ORDER BY name`,
+    ).bind(tenant.id).all();
+    return json({ services: result.results });
+  }
+
+  if (resource === "slots" && request.method === "GET") {
+    const doctorId = (url.searchParams.get("doctorId") || "").trim();
+    const serviceId = (url.searchParams.get("serviceId") || "").trim();
+    if (!doctorId || !serviceId) return error("doctorId and serviceId are required.", 400, "INVALID_QUERY");
+    if (!ID_PATTERN.test(doctorId) || !ID_PATTERN.test(serviceId)) {
+      return error("doctorId and serviceId must be valid identifiers.", 400, "INVALID_QUERY");
+    }
+    const result = await env.DB.prepare(
+      `SELECT s.id, s.doctor_id AS doctorId, s.service_id AS serviceId,
+              s.starts_at AS startsAt, s.ends_at AS endsAt
+       FROM appointment_slots s
+       JOIN doctors d ON d.tenant_id = s.tenant_id AND d.id = s.doctor_id AND d.active = 1
+       JOIN services sv ON sv.tenant_id = s.tenant_id AND sv.id = s.service_id AND sv.active = 1
+       WHERE s.tenant_id = ? AND s.doctor_id = ? AND s.service_id = ?
+         AND s.status = 'open' AND julianday(s.starts_at) > julianday('now')
+       ORDER BY s.starts_at LIMIT 100`,
+    ).bind(tenant.id, doctorId, serviceId).all();
     return json({ slots: result.results });
   }
 
   if (resource === "appointments" && request.method === "POST") {
-    let body: JsonRecord;
+    let rawBody: unknown;
     try {
-      body = await request.json() as JsonRecord;
+      rawBody = await request.json();
     } catch {
       return error("Request body must be valid JSON.", 400, "INVALID_JSON");
     }
+    if (!isRecord(rawBody)) {
+      return error("Request body must be a JSON object.", 400, "VALIDATION_ERROR");
+    }
 
-    const slotId = typeof body.slotId === "string" ? body.slotId : "";
-    const doctorId = typeof body.doctorId === "string" ? body.doctorId : "";
-    const serviceId = typeof body.serviceId === "string" ? body.serviceId : "";
-    const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
-    const patient = body.patient && typeof body.patient === "object" ? body.patient as JsonRecord : {};
+    const slotId = typeof rawBody.slotId === "string" ? rawBody.slotId.trim() : "";
+    const doctorId = typeof rawBody.doctorId === "string" ? rawBody.doctorId.trim() : "";
+    const serviceId = typeof rawBody.serviceId === "string" ? rawBody.serviceId.trim() : "";
+    const idempotencyKey = typeof rawBody.idempotencyKey === "string" ? rawBody.idempotencyKey.trim() : "";
+    const patient = isRecord(rawBody.patient) ? rawBody.patient : {};
     const patientName = typeof patient.name === "string" ? patient.name.trim() : "";
     const patientPhone = typeof patient.phone === "string" ? patient.phone.trim() : "";
 
     if (!slotId || !doctorId || !serviceId || !idempotencyKey || !patientName || !patientPhone) {
       return error("slotId, doctorId, serviceId, patient name, patient phone and idempotencyKey are required.", 400, "VALIDATION_ERROR");
     }
-    if (patientName.length > 100 || patientPhone.length > 20 || idempotencyKey.length > 120) {
-      return error("One or more fields exceed the allowed length.", 400, "VALIDATION_ERROR");
+    if (!ID_PATTERN.test(slotId) || !ID_PATTERN.test(doctorId) || !ID_PATTERN.test(serviceId)) {
+      return error("slotId, doctorId and serviceId must be valid identifiers.", 400, "INVALID_IDENTIFIERS");
     }
-    if (!/^\+?[0-9 ()-]{8,20}$/.test(patientPhone)) {
+    if (
+      patientName.length > 100 ||
+      patientPhone.length > 20 ||
+      idempotencyKey.length > 120 ||
+      CONTROL_CHAR_PATTERN.test(patientName) ||
+      CONTROL_CHAR_PATTERN.test(idempotencyKey)
+    ) {
+      return error("One or more fields exceed the allowed length or contain invalid characters.", 400, "VALIDATION_ERROR");
+    }
+    if (!isValidPhone(patientPhone)) {
       return error("Enter a valid contact phone number.", 400, "INVALID_PHONE");
     }
 
-    const prior = await env.DB.prepare(
-      "SELECT id, status, created_at FROM appointments WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1",
-    ).bind(tenant.id, idempotencyKey).first<{ id: string; status: string; created_at: string }>();
-    if (prior) return json({ appointment: { id: prior.id, status: prior.status, createdAt: prior.created_at }, repeated: true });
+    const prior = await findPriorAppointment(env.DB, tenant.id, idempotencyKey);
+    if (prior) return replayResponse(prior);
 
     const slot = await env.DB.prepare(
-      "SELECT id, starts_at, ends_at FROM appointment_slots WHERE tenant_id = ? AND id = ? AND doctor_id = ? AND service_id = ? AND status = 'open' LIMIT 1",
+      `SELECT s.id, s.starts_at, s.ends_at
+       FROM appointment_slots s
+       JOIN doctors d ON d.tenant_id = s.tenant_id AND d.id = s.doctor_id AND d.active = 1
+       JOIN services sv ON sv.tenant_id = s.tenant_id AND sv.id = s.service_id AND sv.active = 1
+       WHERE s.tenant_id = ? AND s.id = ? AND s.doctor_id = ? AND s.service_id = ?
+         AND s.status = 'open' LIMIT 1`,
     ).bind(tenant.id, slotId, doctorId, serviceId).first<{ id: string; starts_at: string; ends_at: string }>();
-    if (!slot || Date.parse(slot.starts_at) <= Date.now()) {
+    const startsAtMs = slot ? Date.parse(slot.starts_at) : Number.NaN;
+    if (!slot || !Number.isFinite(startsAtMs) || startsAtMs <= Date.now()) {
       return error("That appointment slot is no longer available. Please choose another time.", 409, "SLOT_UNAVAILABLE");
     }
 
@@ -114,8 +187,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
         ).bind(appointmentId, tenant.id, slotId, doctorId, serviceId, patientId, idempotencyKey),
       ]);
     } catch (cause) {
+      // A concurrent request may have completed with the same idempotency key.
+      let concurrentPrior: AppointmentReplay | null = null;
+      try {
+        concurrentPrior = await findPriorAppointment(env.DB, tenant.id, idempotencyKey);
+      } catch {
+        // Fall through and report a safe booking failure below.
+      }
+      if (concurrentPrior) return replayResponse(concurrentPrior);
+
       const message = cause instanceof Error ? cause.message : "";
-      if (message.includes("SLOT_UNAVAILABLE") || message.includes("UNIQUE constraint failed")) {
+      if (message.includes("SLOT_UNAVAILABLE")) {
         return error("That slot was just booked. Please choose another time.", 409, "SLOT_UNAVAILABLE");
       }
       return error("The booking could not be completed. Please try again.", 500, "BOOKING_FAILED");
@@ -130,22 +212,36 @@ async function handle(request: Request, env: Env): Promise<Response> {
   return error("Method not allowed.", 405, "METHOD_NOT_ALLOWED");
 }
 
-function corsHeaders(request: Request): HeadersInit {
+function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin") || "";
-  const allowed = new Set(["https://bishora.com", "https://www.bishora.com", "http://localhost:5173"]);
-  return {
-    "access-control-allow-origin": allowed.has(origin) ? origin : "https://bishora.com",
+  const headers: Record<string, string> = {
     "access-control-allow-methods": "GET,POST,OPTIONS",
     "access-control-allow-headers": "content-type,authorization",
     "vary": "Origin",
   };
+  if (ALLOWED_ORIGINS.has(origin)) headers["access-control-allow-origin"] = origin;
+  return headers;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const response = await handle(request, env);
+    let response: Response;
+    try {
+      response = await handle(request, env);
+    } catch (cause) {
+      console.error(
+        "Unhandled clinic API error:",
+        cause instanceof Error ? cause.message : "unknown error",
+      );
+      response = error("The service is temporarily unavailable. Please try again.", 500, "INTERNAL_ERROR");
+    }
     const headers = new Headers(response.headers);
+    headers.set("x-content-type-options", "nosniff");
     for (const [key, value] of Object.entries(corsHeaders(request))) headers.set(key, value);
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   },
 };
