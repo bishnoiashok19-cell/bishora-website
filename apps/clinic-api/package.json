@@ -1,0 +1,26 @@
+{
+  "name": "@bishora/clinic-api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm run test",
+    "migrate:local": "wrangler d1 migrations apply bishora-clinic-db --local",
+    "migrate:remote": "wrangler d1 migrations apply bishora-clinic-db --remote",
+    "seed:local": "wrangler d1 execute bishora-clinic-db --local --file=./seed/demo.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "miniflare": "^5.20261217.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.50.0"
+  }
+}

@@ -1,0 +1,11 @@
+name = "bishora-clinic-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-26"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bishora-clinic-db"
+database_id = "REPLACE_WITH_DATABASE_ID"
+
+[vars]
+APP_ENV = "development"

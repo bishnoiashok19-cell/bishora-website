@@ -94,6 +94,7 @@ export type SocialKey = keyof typeof socialConfig;
 export const navLinks = [
   { label: 'Home', to: '/', description: 'What Bishora does and how we work' },
   { label: 'Services', to: '/services', description: 'SEO, ads, websites and social media' },
+  { label: 'Agents', to: '/agents', description: 'Explore AI agents for your business' },
   { label: 'Pricing', to: '/pricing', description: 'Starting prices, packages and what is included' },
   {
     label: 'Choose Your Business',

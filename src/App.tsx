@@ -11,6 +11,8 @@ import Home from './pages/Home';
 
 // Interior pages are code-split so the first paint only ships what it needs.
 const Services = lazy(() => import('./pages/Services'));
+const Agents = lazy(() => import('./pages/Agents'));
+const ClinicAgent = lazy(() => import('./pages/ClinicAgent'));
 const Pricing = lazy(() => import('./pages/Pricing'));
 const Seo = lazy(() => import('./pages/Seo'));
 const SeoSubServicePage = lazy(() => import('./pages/SeoSubService'));
@@ -50,6 +52,8 @@ export default function App() {
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/agents" element={<Agents />} />
+            <Route path="/agents/clinic" element={<ClinicAgent />} />
             <Route path="/services" element={<Services />} />
             <Route path="/pricing" element={<Pricing />} />
             <Route path="/services/seo" element={<Seo />} />
