@@ -114,6 +114,19 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
     ]);
     if (!tenant) return error("TENANT_NOT_FOUND","Customer tenant was not found.",404);
     if (!agent || agent.visibility !== "published") return error("AGENT_NOT_PUBLISHED","Only published agents can be assigned to a customer.",409);
+    const existingAssignment = await env.DB.prepare("SELECT 1 FROM customer_purchased_agents WHERE tenant_id=? AND agent_slug=?").bind(tenantId,agent.slug).first();
+    if (!existingAssignment) {
+      const now = new Date().toISOString();
+      const activePlan = await env.DB.prepare("SELECT pl.entitlements_json AS entitlementsJson FROM platform_subscriptions s JOIN platform_plans pl ON pl.id=s.plan_id WHERE s.tenant_id=? AND s.status IN ('trialing','active','past_due') AND (s.ends_at IS NULL OR s.ends_at>?) ORDER BY s.updated_at DESC LIMIT 1").bind(tenantId,now).first<{entitlementsJson:string}>();
+      const fallbackPlan = activePlan ? null : await env.DB.prepare("SELECT entitlements_json AS entitlementsJson FROM platform_plans WHERE id='plan_free_inr' AND active=1 LIMIT 1").first<{entitlementsJson:string}>();
+      let entitlements:Record<string,unknown>={};
+      try { const parsed=JSON.parse((activePlan||fallbackPlan)?.entitlementsJson||"{}"); if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed))entitlements=parsed as Record<string,unknown>; } catch {}
+      const maxAgents=entitlements.agents;
+      if(typeof maxAgents==="number"&&Number.isSafeInteger(maxAgents)&&maxAgents>=0){
+        const used=await env.DB.prepare("SELECT COUNT(*) AS total FROM customer_purchased_agents WHERE tenant_id=?").bind(tenantId).first<{total:number}>();
+        if(Number(used?.total||0)>=maxAgents)return error("PLAN_LIMIT_REACHED","This customer workspace has reached its plan agent limit. Upgrade the plan before assigning another agent.",409);
+      }
+    }
     await env.DB.prepare("INSERT INTO customer_purchased_agents(tenant_id,agent_slug,agent_version,display_name,status) VALUES(?,?,?,?, 'pending_setup') ON CONFLICT(tenant_id,agent_slug) DO NOTHING")
       .bind(tenantId,agent.slug,agent.version,agent.displayName).run();
     await recordAudit(env,admin,"agent.assigned","tenant_agent",tenantId+":"+agent.slug,reason,request);
