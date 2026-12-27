@@ -240,3 +240,44 @@ describe("opaque application sessions", () => {
     expect(readSessionCookie("__Host-bishora_session=bad")).toBeNull();
   });
 });
+
+import { ModelProviderRegistry, ModelProviderRegistryError } from "../src/providers.js";
+
+describe("model provider registry", () => {
+  const adapter = { generate: async () => ({ text: "ok", finishReason: "stop" as const }) };
+
+  it("registers provider adapters and resolves only enabled declared models", () => {
+    const registry = new ModelProviderRegistry();
+    registry.register({
+      descriptor: {
+        id: "OpenAI", displayName: "OpenAI",
+        models: [
+          { key: "model-fast", displayName: "Fast", inputTokenLimit: 1000, outputTokenLimit: 500, enabled: true },
+          { key: "model-paused", displayName: "Paused", inputTokenLimit: 1000, outputTokenLimit: 500, enabled: false },
+        ],
+      },
+      adapter,
+    });
+    expect(registry.resolve("openai", "model-fast").adapter).toBe(adapter);
+    expect(registry.listEnabled()).toHaveLength(1);
+    expect(() => registry.resolve("openai", "model-paused")).toThrow(ModelProviderRegistryError);
+    expect(() => registry.resolve("unknown", "model-fast")).toThrow(ModelProviderRegistryError);
+  });
+
+  it("rejects duplicate providers and invalid model catalog entries", () => {
+    const registry = new ModelProviderRegistry();
+    const entry = {
+      descriptor: {
+        id: "openai", displayName: "OpenAI",
+        models: [{ key: "m", displayName: "M", inputTokenLimit: 100, outputTokenLimit: 50, enabled: true }],
+      },
+      adapter,
+    };
+    registry.register(entry);
+    expect(() => registry.register(entry)).toThrow(/already registered/);
+    expect(() => new ModelProviderRegistry().register({
+      descriptor: { ...entry.descriptor, models: [{ ...entry.descriptor.models[0], outputTokenLimit: 0 }] },
+      adapter,
+    })).toThrow(/positive integers/);
+  });
+});
