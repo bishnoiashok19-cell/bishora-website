@@ -76,3 +76,22 @@ CREATE TABLE IF NOT EXISTS agent_prompt_templates (
   created_at TEXT NOT NULL,
   PRIMARY KEY (id, version)
 );
+
+CREATE TABLE IF NOT EXISTS agent_tenant_model_policies (
+  tenant_id TEXT PRIMARY KEY,
+  default_provider_id TEXT NOT NULL,
+  default_model_key TEXT NOT NULL,
+  allowed_models_json TEXT NOT NULL,
+  max_output_tokens INTEGER NOT NULL CHECK (max_output_tokens > 0),
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_model_pricing (
+  provider_id TEXT NOT NULL,
+  model_key TEXT NOT NULL,
+  input_micros_per_million INTEGER NOT NULL CHECK (input_micros_per_million >= 0),
+  output_micros_per_million INTEGER NOT NULL CHECK (output_micros_per_million >= 0),
+  effective_from TEXT NOT NULL,
+  effective_to TEXT,
+  PRIMARY KEY (provider_id, model_key, effective_from)
+);
