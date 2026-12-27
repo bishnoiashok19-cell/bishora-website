@@ -103,11 +103,11 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - Migration `0007_public_chat_widget.sql` adds tenant-scoped sessions/messages and rate-limit counters.
 - Frontend: `src/components/ClinicChatWidget.tsx`, mounted on `/agents/clinic` only when `VITE_CLINIC_API_URL` and `VITE_CLINIC_CHAT_SLUG` are configured.
 - Allowed browser origins are currently `https://bishora.com`, `https://www.bishora.com` and `http://localhost:5173`. Review before adding another origin.
-- The widget explicitly tells visitors that AI auto-replies are not enabled. Visitor messages and manual staff replies are persisted; the visitor transcript polls for replies. No AI runtime, email/WhatsApp notifications, explicit assignment workflow or automated retention/deletion is connected. Do not present this as a completed AI support channel or enable for real clinical traffic until privacy/retention and verification are complete.
+- The widget discloses its limited AI scope and retention policy. When a server-side OpenAI key is configured, a guarded FAQ adapter may answer only from active clinic doctors/services. Missing key/provider errors and medical/emergency topics fall back to human staff. This adapter is not yet the shared Agent Runtime `runAgent` path. Visitor messages and staff replies are persisted; the visitor transcript polls for replies. No live email/WhatsApp delivery or real-time push is connected.
 
 - Authenticated staff inbox: `GET /api/clinic/chat/conversations`, `GET /api/clinic/chat/conversations/:sessionId/messages`, and `POST /api/clinic/chat/conversations/:sessionId/messages`. Only clinic admins and receptionists can list/read/reply; queries are tenant-scoped and staff replies are audited.
 - The visitor widget polls its own transcript using the session bearer token so staff replies can appear in the visitor window. This is polling, not real-time push.
-- Staff reply persistence is implemented, but the AI runtime is not connected and no email/WhatsApp notification is sent. The widget is not a clinical triage or emergency channel.
+- Staff reply persistence is implemented. The widget is not a clinical triage or emergency channel.
 
 - Migration 0007 is source only and has not been applied. No tests, typechecks, builds or deployments have been run.
 
@@ -120,3 +120,14 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - Template endpoints: `GET|POST /api/clinic/message-templates`, `PATCH /api/clinic/message-templates/:id` (active toggle). Admin-only. Templates start unapproved; there is no outbound send endpoint.
 - Delivery log endpoint: `GET /api/clinic/message-delivery-logs` for admins/receptionists. It returns `liveDeliveryConfigured:false` until a real provider/outbox worker is approved and implemented.
 - Migrations 0008 and 0009 are source only; not applied. No test/build/typecheck/deployment was run.
+
+### AI FAQ adapter, retention scheduler and channel security foundations
+
+- `src/ai-chat.ts` is an optional server-side OpenAI FAQ adapter. It uses only the tenant's active doctors and services/fees as grounded context; it exposes no appointment mutation tools and must not diagnose, prescribe or triage. Medical/emergency/symptom/medicine keyword matches route to human staff. Missing `OPENAI_API_KEY`, provider failure or invalid output also falls back to staff.
+- This adapter is not yet integrated through the shared Agent Runtime `runAgent` orchestration. No OpenAI key has been configured or committed.
+- Set `OPENAI_API_KEY` only as a Cloudflare Worker secret after explicit owner approval (for example, via Wrangler secret management). `OPENAI_MODEL` is a non-secret Worker variable defaulted to `gpt-4o-mini`.
+- Migration `0010_retention_and_outbox.sql` adds tenant chat retention days (default 30; allowed 1–365) and an idempotent tenant-scoped outbound queue. The hourly scheduled handler removes sessions/transcripts after the configured retention period and old rate-limit counters. This requires migration and Worker deployment before it runs.
+- `src/channel-webhooks.ts` contains timestamp-windowed HMAC-SHA256 verification helpers. It is not yet mounted on provider webhook routes and no provider event is accepted by it yet.
+- `apps/agent-runtime/src/channels.ts` provides fail-closed channel consent matching, bounded retry timing and safe provider error codes.
+- No email/WhatsApp provider adapter is configured; no outbound message dispatcher exists. Queue schema is dormant and no messages are sent.
+- Migrations 0007–0010 are source only and have not been applied. Do not enable for real clinical traffic before privacy/security review and consolidated verification.
