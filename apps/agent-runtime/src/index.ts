@@ -66,9 +66,21 @@ export interface AgentOutput {
   readonly usage?: ModelUsage;
 }
 
+export interface ModelToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: JsonValue;
+}
+export interface ModelToolSpec {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: JsonValue;
+}
 export interface ModelMessage {
-  readonly role: "system" | "user" | "assistant";
+  readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string;
+  readonly toolCallId?: string;
+  readonly toolCalls?: readonly ModelToolCall[];
 }
 
 export interface ModelRequest {
@@ -79,6 +91,7 @@ export interface ModelRequest {
   /** Host-controlled cancellation; providers must stop network work when aborted. */
   readonly signal?: AbortSignal;
   readonly temperature?: number;
+  readonly tools?: readonly ModelToolSpec[];
 }
 
 export interface ModelUsage {
@@ -91,6 +104,7 @@ export interface ModelResponse {
   readonly text: string;
   readonly finishReason: "stop" | "length" | "refusal" | "error";
   readonly usage?: ModelUsage;
+  readonly toolCalls?: readonly ModelToolCall[];
 }
 
 export interface ModelProvider {
@@ -105,6 +119,7 @@ export interface ToolDefinition {
   readonly description: string;
   readonly allowedRoles: readonly AgentRole[];
   readonly risk: "read" | "write" | "external_side_effect";
+  readonly parameters?: JsonValue;
   readonly inputValidator: (input: unknown) => input is JsonValue;
   readonly execute: (context: AgentSession, input: JsonValue, signal: AbortSignal) => Promise<JsonValue>;
 }
