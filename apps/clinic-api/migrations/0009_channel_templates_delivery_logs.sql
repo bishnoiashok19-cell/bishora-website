@@ -13,7 +13,8 @@ CREATE TABLE clinic_message_templates (
   created_by_staff_id TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  UNIQUE (tenant_id,channel,name)
+  UNIQUE (tenant_id,channel,name),
+  UNIQUE (tenant_id,id)
 );
 CREATE INDEX idx_clinic_message_templates_tenant ON clinic_message_templates(tenant_id,channel,active);
 CREATE TABLE clinic_message_delivery_logs (
