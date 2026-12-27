@@ -142,3 +142,19 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - Migration `0011_channel_consent_webhook_events.sql` adds explicit hashed-recipient consent and webhook replay storage. It is source only and has not been applied.
 - Outbox dispatch is dormant until migration 0011 and earlier Phase 7 migrations are applied, provider secrets are approved/configured, consent rows and approved templates exist, and the Worker is deployed. The hourly cron is not proof of live delivery.
 - No tests, typechecks, builds, migrations or deployments have been run. No live messages have been sent.
+
+
+## Secure enqueue, consent workspace and native provider webhooks (source only)
+
+- Added staff-authenticated `POST /api/clinic/message-outbox`. It derives tenant and staff identity from verified Firebase membership, validates recipient/channel/purpose/idempotency key, requires an active tenant-owned template, checks the matching transactional/support or marketing consent, and atomically inserts an outbox row plus delivery-log row. Duplicate idempotency keys fail closed.
+- Added staff-only `GET/POST /api/clinic/channel-consents` and `POST /api/clinic/channel-consents/:recipientHash/revoke`. Email/WhatsApp consent purposes are separate. Saving consent requires a reference to opt-in evidence; only a hash of the recipient is stored in the consent table. Revocation prevents future dispatch because the worker re-checks consent immediately before sending.
+- Added Clinic Workspace **Channels & consent** UI for authorized clinic admins/receptionists: record/revoke consent, view hashed consent entries, select eligible templates and enqueue messages. UI does not send messages directly.
+- Added migration `0012_channel_consent_evidence.sql` for a minimal opt-in evidence reference. Migrations 0007–0012 are source only and have not been applied.
+- Replaced the earlier normalized-only webhook contract with provider-native callback handling:
+  - Meta WhatsApp: GET webhook challenge verification using `META_WEBHOOK_VERIFY_TOKEN`; POST validates `X-Hub-Signature-256` against `META_WEBHOOK_APP_SECRET`, parses native `whatsapp_business_account` status events, and records sent/delivered/read/failed status updates.
+  - Resend: POST verifies native Svix headers (`svix-id`, `svix-timestamp`, `svix-signature`) using `EMAIL_WEBHOOK_SECRET`, enforces a 5-minute timestamp window, and normalizes supported email lifecycle events.
+- Both webhook paths hash event IDs, persist them to the replay ledger and update outbox/delivery logs idempotently. Unknown/unsupported event types are ignored safely.
+- Required Worker secrets/config (not set): `META_WEBHOOK_APP_SECRET`, `META_WEBHOOK_VERIFY_TOKEN`, `EMAIL_WEBHOOK_SECRET`, `RESEND_API_KEY`, `RESEND_FROM`, `META_WHATSAPP_TOKEN`, `META_PHONE_NUMBER_ID`. Never commit secrets. Meta Graph version remains a non-secret optional variable.
+- Provider setup is not complete: configure Meta webhook subscriptions and callback URL, verify Resend sender/domain and webhook endpoint, create/approve WhatsApp templates, and test with provider test accounts only after explicit approval.
+- Consent API staff-record source assumes the staff member has independently verified the customer's opt-in and recorded its evidence reference; it is not a substitute for a customer-facing consent form or legal review.
+- No tests, typechecks, builds, migrations, deployments, provider calls or outbound messages were run. End-to-end behavior remains unverified; do not use real patient data or enable production delivery until consolidated verification and privacy review.
