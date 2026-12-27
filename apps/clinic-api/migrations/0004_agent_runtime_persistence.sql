@@ -102,3 +102,17 @@ CREATE TABLE IF NOT EXISTS agent_tenant_usage_budgets (
   hard_limit INTEGER NOT NULL DEFAULT 1 CHECK (hard_limit IN (0,1)),
   updated_at TEXT NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS agent_knowledge_chunks (
+  tenant_id TEXT NOT NULL,
+  document_id TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
+  title TEXT NOT NULL,
+  chunk_text TEXT NOT NULL,
+  source TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, document_id, chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_knowledge_chunks_tenant
+  ON agent_knowledge_chunks(tenant_id, updated_at DESC);
