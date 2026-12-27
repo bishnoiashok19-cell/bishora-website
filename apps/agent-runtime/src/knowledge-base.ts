@@ -11,7 +11,7 @@ export interface KnowledgeRepository {
   upsert(document: KnowledgeDocument): Promise<void>;
   delete(tenantId: string, documentId: string): Promise<void>;
 }
-export function splitKnowledgeText(content: string, chunkSize = 1_200, overlap = 160): readonly string[] {
+export function splitKnowledgeText(content: string, chunkSize = 2_400, overlap = 200): readonly string[] {
   if (!Number.isInteger(chunkSize) || chunkSize < 200 || chunkSize > 4_000 ||
       !Number.isInteger(overlap) || overlap < 0 || overlap >= chunkSize) {
     throw new Error("Knowledge chunk size or overlap is invalid.");
