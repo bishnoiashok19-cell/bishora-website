@@ -3,7 +3,7 @@ import {
   OpenAIChatAdapter, GeminiGenerateContentAdapter, ProviderRequestError,
   ModelProviderRegistry, resolveModelSelection, PromptRegistry, assembleSystemPrompt,
   ConversationMemory, TenantKnowledgeBase, estimateCostMicros, UsageMeter,
-  retryDelayMs, withTransientRecovery, HumanHandoffService, splitKnowledgeText, TenantBudgetGuard, BudgetExceededError,
+  retryDelayMs, withTransientRecovery, HumanHandoffService, splitKnowledgeText, TenantBudgetGuard, BudgetExceededError,\n  AgentRegistry, ToolRegistry, createAgentRuntimeConfig, runAgent,
 } from "../src/index.js";
 import type { AgentDefinition, AgentSession, ConversationRepository, KnowledgeRepository, UsageRepository, HandoffRepository, HandoffRequest } from "../src/index.js";
 
@@ -41,6 +41,57 @@ describe("provider adapters", () => {
     const failing = new OpenAIChatAdapter({ apiKey: "x", fetcher: async () => jsonResponse({}, 429) });
     await expect(failing.generate({ modelKey: "m", messages: [], maxOutputTokens: 2, timeoutMs: 1000 }))
       .rejects.toBeInstanceOf(ProviderRequestError);
+  });
+});
+
+describe("bounded model tool orchestration", () => {
+  it("executes only registered, agent-enabled tools and feeds results back to the model", async () => {
+    const agents = new AgentRegistry();
+    const toolAgent = { ...agent, toolIds: ["lookup-hours"] };
+    agents.register(toolAgent);
+    const tools = new ToolRegistry();
+    let executed = 0;
+    tools.register({
+      id: "lookup-hours", description: "Read clinic hours", allowedRoles: ["clinic_admin"],
+      risk: "read", parameters: { type: "object", properties: {}, additionalProperties: false },
+      inputValidator: (value: unknown): value is { readonly [key: string]: import("../src/index.js").JsonValue } =>
+        typeof value === "object" && value !== null && !Array.isArray(value),
+      execute: async () => { executed++; return { hours: "9 AM to 5 PM" }; },
+    });
+    let calls = 0;
+    const model = { generate: async (request: import("../src/index.js").ModelRequest) => {
+      calls++;
+      if (calls === 1) {
+        expect(request.tools).toHaveLength(1);
+        return { text: "", finishReason: "stop" as const, toolCalls: [{ id: "call-1", name: "lookup-hours", arguments: {} }] };
+      }
+      expect(request.messages.some((message) => message.role === "tool" && message.content.includes("9 AM"))).toBe(true);
+      return { text: "Clinic is open 9 AM to 5 PM.", finishReason: "stop" as const, usage: { inputTokens: 10, outputTokens: 8, totalTokens: 18 } };
+    }};
+    const config = createAgentRuntimeConfig({ environment: "test", featureFlags: { modelExecution: true, toolExecution: true } });
+    const result = await runAgent({
+      config, agents, tools, model, modelKey: "mock-model",
+      buildSystemInstruction: async () => "Answer clinic questions safely.",
+    }, session, { text: "What are the hours?" });
+    expect(result.text).toContain("9 AM");
+    expect(executed).toBe(1);
+    expect(calls).toBe(2);
+  });
+
+  it("does not run external side-effect tools without explicit confirmation", async () => {
+    const agents = new AgentRegistry();
+    agents.register({ ...agent, toolIds: ["send-message"] });
+    const tools = new ToolRegistry();
+    tools.register({
+      id: "send-message", description: "Send external message", allowedRoles: ["clinic_admin"],
+      risk: "external_side_effect", inputValidator: (value: unknown): value is import("../src/index.js").JsonValue =>
+        typeof value === "object" && value !== null,
+      execute: async () => ({ sent: true }),
+    });
+    const model = { generate: async () => ({ text: "", finishReason: "stop" as const, toolCalls: [{ id: "call-2", name: "send-message", arguments: {} }] }) };
+    const config = createAgentRuntimeConfig({ environment: "test", featureFlags: { modelExecution: true, toolExecution: true, externalActions: true } });
+    await expect(runAgent({ config, agents, tools, model, modelKey: "mock",
+      buildSystemInstruction: async () => "safe" }, session, { text: "Send this" })).rejects.toThrow();
   });
 });
 
