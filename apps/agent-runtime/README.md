@@ -85,3 +85,29 @@ retrying.
 - Human handoff persistence exists; staff notifications, assignment UI and SLA escalation are not implemented.
 - Tool calling remains a guarded domain tool registry; model-native tool-call orchestration and multi-step loop are not implemented yet.
 - Do not enable runtime feature flags in production until the host API routes, identity integration, tests, observability and billing safeguards are complete.
+
+## Integrated turn execution
+
+`AgentTurnService` composes the tenant model policy, provider registry, prompt version, conversation memory, optional knowledge retrieval, spend guard, usage metering, event log and human handoff for a single turn. The host must create a verified `AgentSession` after authentication and inject server-side repositories and secrets.
+
+### Tool execution
+
+- OpenAI function calling and Gemini function declarations map into a provider-neutral tool-call contract.
+- Runtime executes at most four tool-call rounds and eight total tool calls per turn.
+- Tools are filtered by the agent's allowlist and principal role, then checked again by the registry.
+- External side-effect tools remain blocked unless the host supplies a confirmation callback that verifies explicit user approval for that exact session and tool.
+- Tool execution is disabled by default in runtime configuration.
+
+### Knowledge retrieval
+
+Documents are split into bounded overlapping chunks and stored under a tenant/document composite key. Retrieval uses tenant-scoped keyword matching with title-weighted ranking. This is not semantic/vector search; file parsing, OCR, embeddings, vector storage and relevance evaluation are still required for a production-grade knowledge pipeline.
+
+### Spend controls and handoff
+
+- Paid model execution is blocked unless a tenant budget and effective-date model pricing record exist.
+- Usage totals and token costs are stored by tenant. Budget preflight is a guard, not an atomic reservation; concurrent requests can briefly exceed a hard limit until reservation accounting is implemented.
+- Human handoff records support tenant-scoped queue listing, staff assignment and priority. Notifications, SLA timers and staff UI remain outside this runtime package.
+
+## Not yet production-ready
+
+No provider secrets, live model calls, production D1 migration, external action confirmation UI, atomic budget reservation, vector retrieval, notification channel or production deployment has been configured. The authored tests have not been run yet. Keep all runtime feature flags disabled in production until consolidated testing, authenticated host routes and operational controls are complete.
