@@ -1,0 +1,78 @@
+-- Phase 2 runtime persistence. Every tenant-owned record carries tenant_id.
+CREATE TABLE IF NOT EXISTS agent_conversation_messages (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('user','assistant','system')),
+  content TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (tenant_id, conversation_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_messages_recent
+  ON agent_conversation_messages(tenant_id, conversation_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_knowledge_documents (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  source TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_knowledge_updated
+  ON agent_knowledge_documents(tenant_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_usage_records (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  provider_id TEXT NOT NULL,
+  model_key TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL CHECK (input_tokens >= 0),
+  output_tokens INTEGER NOT NULL CHECK (output_tokens >= 0),
+  estimated_cost_micros INTEGER NOT NULL CHECK (estimated_cost_micros >= 0),
+  occurred_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_agent_usage_tenant_date
+  ON agent_usage_records(tenant_id, occurred_at);
+
+CREATE TABLE IF NOT EXISTS agent_events (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  correlation_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  duration_ms INTEGER,
+  error_code TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_agent_events_tenant_date
+  ON agent_events(tenant_id, occurred_at);
+
+CREATE TABLE IF NOT EXISTS agent_handoffs (
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open','accepted','resolved','cancelled')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_handoffs_queue
+  ON agent_handoffs(tenant_id, status, created_at);
+
+CREATE TABLE IF NOT EXISTS agent_prompt_templates (
+  id TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version > 0),
+  vertical TEXT NOT NULL,
+  system_instruction TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (id, version)
+);
