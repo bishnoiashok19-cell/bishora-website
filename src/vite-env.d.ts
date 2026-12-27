@@ -6,6 +6,8 @@ interface ImportMetaEnv {
    * local QA. Production falls back to the ID in `src/config/analytics.ts`.
    */
   readonly VITE_GA_MEASUREMENT_ID?: string;
+  /** Optional deployed BISHORA Marketplace API base URL. */
+  readonly VITE_MARKETPLACE_API_URL?: string;
 }
 
 interface ImportMeta {
