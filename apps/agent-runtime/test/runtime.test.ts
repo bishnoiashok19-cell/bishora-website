@@ -191,6 +191,9 @@ describe("identity, RBAC and tenant scope", () => {
     const doctor = { ...admin, role: "doctor" as const, doctorId: "doctor-7" };
     expect(hasPermission(admin, "memberships:manage")).toBe(true);
     expect(hasPermission(doctor, "memberships:manage")).toBe(false);
+    const receptionist = { ...admin, role: "receptionist" as const };
+    expect(hasPermission(receptionist, "appointments:write:any")).toBe(true);
+    expect(hasPermission(receptionist, "doctors:write")).toBe(false);
     expect(() => requirePermission(doctor, "audit:read")).toThrow(AuthenticationError);
     expect(appointmentScope(doctor, "read")).toEqual({ tenantId: "tenant-1", doctorId: "doctor-7" });
     expect(appointmentWhere(createTenantScope(doctor))).toEqual({
