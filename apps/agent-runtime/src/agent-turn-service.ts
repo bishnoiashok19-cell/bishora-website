@@ -39,6 +39,7 @@ export interface AgentTurnDependencies {
   readonly events: AgentEventLogger;
   readonly handoffs: HumanHandoffService;
   readonly createId: (prefix: string) => string;
+  readonly confirmExternalAction?: (toolId: string, session: AgentSession) => boolean;
   readonly now?: () => Date;
 }
 export interface AgentTurnInput {
@@ -128,6 +129,7 @@ export class AgentTurnService {
         maxOutputTokens: selection.maxOutputTokens,
         ...(selection.temperature !== undefined ? { temperature: selection.temperature } : {}),
         priorMessages,
+        ...(this.deps.confirmExternalAction ? { confirmExternalAction: this.deps.confirmExternalAction } : {}),
         buildSystemInstruction: async () => systemPrompt,
       }, session, { text: input.text, locale: input.locale });
 
