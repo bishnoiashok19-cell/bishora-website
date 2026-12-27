@@ -58,7 +58,8 @@ export async function handlePublicChat(request: Request, env: ChatEnv): Promise<
     return json({ sessionId, token, clinicName: clinic.name, expiresAt }, 201);
   }
 
-  if (messageMatch && request.method === "POST") {
+  if (messageMatch && (request.method === "POST" || request.method === "GET")) {
+
     const sessionId = messageMatch[1];
     const token = (request.headers.get("Authorization") || "").match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
     if (!token) return fail("CHAT_SESSION_REQUIRED", "A valid chat session is required.", 401);
@@ -70,6 +71,12 @@ export async function handlePublicChat(request: Request, env: ChatEnv): Promise<
     }
     const origin = request.headers.get("Origin") || "";
     if (origin !== session.origin) return fail("ORIGIN_MISMATCH", "This chat session cannot be used from this website.", 403);
+    if (request.method === "GET") {
+      const rows = await env.DB.prepare(
+        "SELECT id,direction,body,created_at AS createdAt FROM clinic_chat_messages WHERE tenant_id=? AND session_id=? ORDER BY created_at ASC LIMIT 100",
+      ).bind(session.tenantId, session.id).all();
+      return json({ messages: rows.results });
+    }
     if (!await rateLimit(env.DB, "session:" + session.id, 12, 600)) {
       return fail("RATE_LIMITED", "Please wait before sending another message.", 429);
     }
