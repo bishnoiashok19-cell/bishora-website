@@ -83,7 +83,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
  const {staff}=context;
  if(path==="/api/clinic/message-templates"&&(method==="GET"||method==="POST")){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can manage message templates.",403);
+  if(!admin(staff)&&method!=="GET")return fail("FORBIDDEN","Only clinic admins can manage message templates.",403);
   if(method==="GET"){
    const rows=await env.DB.prepare("SELECT id,channel,name,locale,purpose,body,provider_template_id AS providerTemplateId,approved,active,created_at AS createdAt,updated_at AS updatedAt FROM clinic_message_templates WHERE tenant_id=? ORDER BY updated_at DESC LIMIT 200").bind(staff.tenantId).all();
    return reply({templates:rows.results});
