@@ -109,3 +109,23 @@ Committed source changes on `feat/bishora-agent-app`:
 ## Current verification state
 
 No Phase 6 tests, typechecks, builds, local/remote migrations, live integrations or deployments have been run. Migrations 0003, 0004 and 0005 are committed as source only and remain unapplied/unverified. Frontend/API compatibility is not verified.
+
+
+## Implementation update — scheduling UI, patient-record deletion and clinic knowledge foundation
+
+Source changes added on `feat/bishora-agent-app`:
+
+- Schedule Exceptions panel in Clinic Workspace: clinic admins/doctors can record leave, blocked periods and extra-hours notes; exceptions are listed in the workspace. Slot generation already skips leave/blocked exceptions. Extra-hours entries are currently informational only.
+- Appointment reschedule slot picker: staff can load future public slots for the same doctor/service and submit a guarded reschedule action. Appointment list now includes doctor/service IDs needed by the picker. This UI/API path is not verified.
+- Patient record deletion: clinic-admin/doctor API authorization, tenant/doctor-scoped lookup, private R2 object deletion, D1 reference deletion and audit event. The UI exposes deletion to clinic admins only. Retention scheduling and malware scanning remain outstanding.
+- Clinic Knowledge Base initial text path: tenant-scoped D1 document/chunk tables, admin-only plain-text/Markdown ingestion (20–50,000 characters), chunking, list, lexical search and soft-delete of documents with chunk removal. A Clinic Knowledge tab supports approved clinic information entry. Patient records and sensitive personal data must not be entered here.
+- New migration: `0006_clinic_knowledge_base.sql` (source only; not applied).
+- Fixed clinic patient-record route matching and enabled DELETE in API CORS methods.
+
+## Remaining limits after this update
+
+- Patient-record malware scanning, quarantine/release workflow, automated retention expiry and deletion scheduler are not implemented. File signature checks are not malware scanning.
+- Clinic Knowledge Base currently supports plain text/Markdown only and lexical substring search. PDF/DOCX extraction, malware scanning, embeddings, semantic retrieval and runtime retrieval injection remain outstanding.
+- AI Appointment Assistant, model-provider connection, persistent conversation flow, explicit booking confirmation and human handoff are not yet integrated.
+- Notification outbox exists, but a scheduled sender/worker and approved SMS/WhatsApp/email provider adapter are not connected.
+- No tests, typechecks, builds, migrations, deployments or live integrations have been run. All changes remain unverified source.
