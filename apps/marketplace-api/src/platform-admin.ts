@@ -318,7 +318,7 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
     const body = await request.json().catch(()=>null) as Record<string,unknown>|null;
     const tenantId = typeof body?.tenantId === "string" ? body.tenantId : "";
     const limit = Number(body?.monthlyLimitMinor);
-    const currency = typeof body?.currency === "string' ? body.currency.toUpperCase() : "INR";
+    const currency = typeof body?.currency === "string" ? body.currency.toUpperCase() : "INR";
     const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
     if (!tenantId || !Number.isSafeInteger(limit) || limit < 0 || !/^[A-Z]{3}$/.test(currency) || reason.length < 5) return error("VALIDATION_ERROR","Valid tenant budget and audit reason are required.",400);
     if (!await env.DB.prepare("SELECT id FROM customer_tenants WHERE id=?").bind(tenantId).first()) return error("TENANT_NOT_FOUND","Tenant was not found.",404);
