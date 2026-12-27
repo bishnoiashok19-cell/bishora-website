@@ -238,6 +238,7 @@ export interface AgentRuntimeDependencies {
   readonly maxInputCharacters?: number;
   readonly maxOutputTokens?: number;
   readonly timeoutMs?: number;
+  readonly temperature?: number;
 }
 
 export async function runAgent(
@@ -277,6 +278,7 @@ export async function runAgent(
       ],
       maxOutputTokens: dependencies.maxOutputTokens ?? dependencies.config.maxOutputTokens,
       timeoutMs,
+      ...(dependencies.temperature !== undefined ? { temperature: dependencies.temperature } : {}),
       signal: controller.signal,
     }), new Promise<never>((_, reject) => {
       controller.signal.addEventListener(
