@@ -189,7 +189,16 @@ export class ToolRegistry {
     const controller = new AbortController();
     const timeoutHandle = setTimeout(() => controller.abort("tool_timeout"), timeoutMs);
     try {
-      return await tool.execute(session, input, controller.signal);
+      return await Promise.race([
+        tool.execute(session, input, controller.signal),
+        new Promise<never>((_, reject) => {
+          controller.signal.addEventListener(
+            "abort",
+            () => reject(new AgentRuntimeError("Tool execution timed out or was cancelled.", "TOOL_TIMEOUT")),
+            { once: true },
+          );
+        }),
+      ]);
     } catch (cause) {
       if (controller.signal.aborted) {
         throw new AgentRuntimeError("Tool execution timed out or was cancelled.", "TOOL_TIMEOUT");
@@ -241,7 +250,7 @@ export async function runAgent(
   const controller = new AbortController();
   const timeoutHandle = setTimeout(() => controller.abort("model_timeout"), timeoutMs);
   try {
-    const response = await dependencies.model.generate({
+    const response = await Promise.race([dependencies.model.generate({
       modelKey: dependencies.modelKey,
       messages: [
         { role: "system", content: systemInstruction },
@@ -250,7 +259,13 @@ export async function runAgent(
       maxOutputTokens: dependencies.maxOutputTokens ?? 600,
       timeoutMs,
       signal: controller.signal,
-    });
+    }), new Promise<never>((_, reject) => {
+      controller.signal.addEventListener(
+        "abort",
+        () => reject(new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE")),
+        { once: true },
+      );
+    })]);
     if (controller.signal.aborted) {
       throw new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE");
     }
