@@ -90,7 +90,7 @@ export function ClinicChatWidget() {
             {lines.map((line) => (
               <div key={line.id} className={line.direction === 'visitor' ? 'ml-8 rounded-xl bg-brand-50 px-3 py-2 text-sm text-ink-900' : 'mr-5 rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-700'}>{line.text}</div>
             ))}
-            <p className="text-xs leading-5 text-ink-500">AI auto-reply abhi enabled nahi hai. Clinic staff online hone par yahin reply de sakte hain. Medical emergency mein is chat ka intezar na karein.</p>
+            <p className="text-xs leading-5 text-ink-500">AI assistant sirf clinic ki confirmed public information par jawab deta hai; medical salah, diagnosis ya emergency handle nahi karta. Chat messages clinic ki retention policy ke mutabik adhiktam 30 din rakhe ja sakte hain. Sensitive medical details share na karein. Emergency mein chat ka intezar na karein.</p>
           </div>
           <form onSubmit={send} className="border-t border-ink-100 p-3">
             <label htmlFor="clinic-chat-message" className="sr-only">Your message</label>
