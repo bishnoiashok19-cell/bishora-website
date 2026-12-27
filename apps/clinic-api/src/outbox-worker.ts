@@ -59,6 +59,14 @@ async function processOne(env:Env,row:OutboxRow):Promise<void>{
     await env.DB.prepare("UPDATE clinic_message_outbox SET status='cancelled',last_error_code='CONSENT_NOT_GRANTED',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='sending'").bind(row.id).run();
     return;
   }
+  if(row.template_id){
+    const template=await env.DB.prepare("SELECT channel,purpose,approved,active FROM clinic_message_templates WHERE tenant_id=? AND id=?")
+      .bind(row.tenant_id,row.template_id).first<{channel:string;purpose:string;approved:number;active:number}>();
+    if(!template||template.channel!==row.channel||template.purpose!==row.purpose||template.active!==1||(row.channel==="whatsapp"&&template.approved!==1)){
+      await env.DB.prepare("UPDATE clinic_message_outbox SET status='dead_letter',last_error_code='TEMPLATE_NOT_APPROVED_OR_INVALID',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='sending'").bind(row.id).run();
+      return;
+    }
+  }
   let payload:Record<string,unknown>;
   try{const parsed=JSON.parse(row.payload_json) as unknown;if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error();payload=parsed as Record<string,unknown>;}
   catch{
