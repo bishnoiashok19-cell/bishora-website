@@ -4,6 +4,7 @@ interface Env {
   ALLOWED_ORIGINS?: string;
   DEMO_SESSION_MINUTES?: string;
   DEMO_MESSAGE_LIMIT?: string;
+  ADMIN_API_TOKEN?: string;
 }
 type JsonRecord = Record<string, unknown>;
 const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
@@ -100,6 +101,35 @@ async function handle(request: Request, env: Env): Promise<Response> {
       .bind(session.id, limit).run();
     if (!update.success || !update.meta.changes) return fail("DEMO_LIMIT_REACHED", "This demo has reached its message limit.", 429);
     return json({ answer, remainingMessages: Math.max(0, limit - session.messageCount - 1), synthetic: true });
+  }
+  if (url.pathname === "/api/admin/agent-enquiries" && request.method === "GET") {
+    const configuredToken = env.ADMIN_API_TOKEN || "";
+    const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    if (configuredToken.length < 32 || !suppliedToken || (await sha256(configuredToken)) !== (await sha256(suppliedToken))) {
+      return fail("UNAUTHORIZED", "Valid admin credentials are required.", 401);
+    }
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25), 1), 100);
+    const status = text(url.searchParams.get("status"), 20);
+    const validStatus = ["new", "reviewing", "quoted", "closed"];
+    if (status && !validStatus.includes(status)) return fail("INVALID_STATUS", "Choose a valid enquiry status.", 400);
+    const query = status
+      ? await env.DB.prepare("SELECT id, name, business_name AS businessName, email, phone, agent_slug AS agentSlug, budget_band AS budgetBand, requirements, consent_at AS consentAt, status, created_at AS createdAt FROM agent_enquiries WHERE status = ? ORDER BY created_at DESC LIMIT ?").bind(status, limit).all()
+      : await env.DB.prepare("SELECT id, name, business_name AS businessName, email, phone, agent_slug AS agentSlug, budget_band AS budgetBand, requirements, consent_at AS consentAt, status, created_at AS createdAt FROM agent_enquiries ORDER BY created_at DESC LIMIT ?").bind(limit).all();
+    return json({ enquiries: query.results });
+  }
+  if (url.pathname === "/api/admin/agent-enquiries" && request.method === "PATCH") {
+    const configuredToken = env.ADMIN_API_TOKEN || "";
+    const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    if (configuredToken.length < 32 || !suppliedToken || (await sha256(configuredToken)) !== (await sha256(suppliedToken))) {
+      return fail("UNAUTHORIZED", "Valid admin credentials are required.", 401);
+    }
+    const body = await parseBody(request);
+    const enquiryId = text(body?.enquiryId, 100);
+    const status = text(body?.status, 20);
+    if (!enquiryId || !["reviewing", "quoted", "closed"].includes(status)) return fail("VALIDATION_ERROR", "Enquiry ID and a valid next status are required.", 400);
+    const result = await env.DB.prepare("UPDATE agent_enquiries SET status = ? WHERE id = ?").bind(status, enquiryId).run();
+    if (!result.success || !result.meta.changes) return fail("ENQUIRY_NOT_FOUND", "Enquiry was not found.", 404);
+    return json({ updated: true, enquiryId, status });
   }
   if (url.pathname === "/api/public/agent-enquiries" && request.method === "POST") {
     if (!await rateLimit(request, env, "agent-enquiry", 8)) return fail("RATE_LIMITED", "Too many enquiries. Please try again tomorrow.", 429);
