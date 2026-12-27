@@ -16,6 +16,7 @@ const ClinicAgent = lazy(() => import('./pages/ClinicAgent'));
 const AgentDetail = lazy(() => import('./pages/AgentDetail'));
 const AgentRequest = lazy(() => import('./pages/AgentRequest'));
 const CustomerDashboard = lazy(() => import('./pages/CustomerDashboard'));
+const PlatformAdmin = lazy(() => import('./pages/PlatformAdmin'));
 const Pricing = lazy(() => import('./pages/Pricing'));
 const Seo = lazy(() => import('./pages/Seo'));
 const SeoSubServicePage = lazy(() => import('./pages/SeoSubService'));
@@ -59,6 +60,7 @@ export default function App() {
             <Route path="/agents/clinic" element={<ClinicAgent />} />
             <Route path="/agents/request" element={<AgentRequest />} />
             <Route path="/workspace" element={<CustomerDashboard />} />
+            <Route path="/platform-admin" element={<PlatformAdmin />} />
             <Route path="/agents/:slug" element={<AgentDetail />} />
             <Route path="/services" element={<Services />} />
             <Route path="/pricing" element={<Pricing />} />
