@@ -1,6 +1,6 @@
 # Phase 7 — Communication Channels Progress
 
-Status: IN PROGRESS — website widget, anonymous chat API, staff inbox/replies, handoff lifecycle, guarded optional AI FAQ adapter, retention scheduler, webhook verification helper and outbound queue/template foundations are implemented in source. No live email sender or WhatsApp provider is connected. No checklist item is complete end-to-end.
+Status: IN PROGRESS — website widget, anonymous chat API, staff inbox/replies, handoff lifecycle, shared Agent Runtime-backed guarded AI FAQ adapter, retention scheduler, corrected HMAC webhook verification helper and outbound queue/template foundations are implemented in source. No live email sender or WhatsApp provider is connected. No checklist item is complete end-to-end.
 
 ## Canonical Phase 7 checklist
 
@@ -132,3 +132,25 @@ Visitor messages and staff replies are persisted and the visitor widget polls fo
 - Add the OpenAI key with the Cloudflare secret manager only after explicit approval; no key is present in this repository.
 - Implement shared Agent Runtime `runAgent` orchestration, durable outbound dispatcher, webhook event storage/replay protection, provider-specific email/WhatsApp adapters, consent capture/withdrawal UI, and unified cross-channel inbox.
 - No tests, typechecks, builds, migrations or deployments have been run.
+
+## Latest implementation update
+
+### Shared Agent Runtime integration
+- Replaced the direct OpenAI HTTP call in `apps/clinic-api/src/ai-chat.ts` with the shared `@bishora/agent-runtime` source implementation: `AgentRegistry`, `ToolRegistry`, `createAgentRuntimeConfig`, `OpenAIChatAdapter` and `runAgent`.
+- The public clinic FAQ agent has only the `public_visitor` role and an empty tool allowlist; tool execution, knowledge retrieval, external actions and runtime handoff tools remain disabled.
+- The model receives only clinic name/timezone, active doctor names/specialties, active service names/duration/fees and bounded chat history.
+- Medical/emergency/symptom/medicine keyword guard remains fail-closed before model invocation. Missing key, model error, invalid output or runtime failure returns the staff handoff fallback.
+- This is a real shared `runAgent` call, but it is a deliberately narrow FAQ-only configuration. It is not appointment booking, diagnosis, clinical triage or a complete multi-channel agent.
+
+### Webhook helper correction
+- Corrected the 10-digit timestamp header validation regex in `apps/clinic-api/src/channel-webhooks.ts`.
+- The helper remains unmounted: no provider-specific webhook route, replay-event table, provider credential or delivery-status update endpoint exists.
+
+### Still not implemented / not configured
+- Shared Agent Runtime conversation memory, usage metering, budget/pricing policy and knowledge retrieval are not wired into this public chat flow.
+- OpenAI API key is not configured; no live model request was made.
+- Outbound email/WhatsApp dispatcher and concrete provider adapters are not implemented; the outbox migration is schema only and sends nothing.
+- Provider-specific webhook routes, signature mapping, event persistence and delivery-status callbacks remain.
+- Consent capture/withdrawal, channel management UI and privacy/security review remain.
+- Migration `0010` and all earlier Phase 7 migrations remain unapplied. Scheduled retention cleanup is dormant until approved migration and deployment.
+- No test, typecheck, build, migration, or deployment has been run, per the owner's deferred-testing instruction.
