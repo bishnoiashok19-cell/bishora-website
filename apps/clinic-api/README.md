@@ -110,3 +110,13 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - Staff reply persistence is implemented, but the AI runtime is not connected and no email/WhatsApp notification is sent. The widget is not a clinical triage or emergency channel.
 
 - Migration 0007 is source only and has not been applied. No tests, typechecks, builds or deployments have been run.
+
+
+### Human handoff and messaging template source APIs (not yet live delivery)
+
+- Migration `0008_chat_handoff_workflow.sql` adds tenant-scoped handoff lifecycle state: `not_requested`, `requested`, `claimed`, `resolved`.
+- Staff endpoints: `POST /api/clinic/chat/conversations/:sessionId/handoff`, `/claim`, and `/resolve`. Only clinic admins/receptionists can manage these; claim is conditional/atomic and resolve is limited to the assigned staff member or clinic admin. Actions are audited.
+- Migration `0009_channel_templates_delivery_logs.sql` adds tenant-scoped templates and a redacted delivery ledger.
+- Template endpoints: `GET|POST /api/clinic/message-templates`, `PATCH /api/clinic/message-templates/:id` (active toggle). Admin-only. Templates start unapproved; there is no outbound send endpoint.
+- Delivery log endpoint: `GET /api/clinic/message-delivery-logs` for admins/receptionists. It returns `liveDeliveryConfigured:false` until a real provider/outbox worker is approved and implemented.
+- Migrations 0008 and 0009 are source only; not applied. No test/build/typecheck/deployment was run.
