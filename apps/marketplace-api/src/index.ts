@@ -1,3 +1,4 @@
+import { handleCustomerWorkspace } from "./customer-workspace.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -5,6 +6,8 @@ interface Env {
   DEMO_SESSION_MINUTES?: string;
   DEMO_MESSAGE_LIMIT?: string;
   ADMIN_API_TOKEN?: string;
+  FIREBASE_PROJECT_ID?: string;
+  KNOWLEDGE_BUCKET?: R2Bucket;
 }
 type JsonRecord = Record<string, unknown>;
 const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
@@ -49,7 +52,7 @@ const sha256 = async (value: string) => {
 function corsHeaders(request: Request, env: Env): HeadersInit {
   const origin = request.headers.get("Origin") || "";
   const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean);
-  return allowed.includes(origin) ? { "access-control-allow-origin": origin, "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400", "vary": "Origin" } : {};
+  return allowed.includes(origin) ? { "access-control-allow-origin": origin, "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-bishora-tenant", "access-control-max-age": "86400", "vary": "Origin" } : {};
 }
 async function parseBody(request: Request): Promise<JsonRecord | null> {
   const length = Number(request.headers.get("content-length") || "0");
@@ -155,6 +158,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       .bind(enquiryId, name, businessName || null, email, phone || null, agentSlug || null, budgetBand, requirements, new Date().toISOString()).run();
     return json({ accepted: true, enquiryId, message: "Your enquiry has been received. The BISHORA team can review it through its secured operations workflow." }, 201);
   }
+  const customerResponse = await handleCustomerWorkspace(request, env);
+  if (customerResponse) return customerResponse;
   return fail("NOT_FOUND", "Route not found.", 404);
 }
 export default {
