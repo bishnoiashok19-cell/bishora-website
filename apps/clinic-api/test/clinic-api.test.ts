@@ -121,7 +121,7 @@ let db: TestDb;
 let env: TestEnv;
 
 async function resetData(): Promise<void> {
-  const cleanup = ["agent_handoffs", "agent_events", "agent_usage_records", "agent_knowledge_documents", "agent_conversation_messages", "agent_prompt_templates", "agent_tenant_model_policies", "agent_model_pricing", "audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
+  const cleanup = ["agent_handoffs", "agent_events", "agent_usage_records", "agent_knowledge_documents", "agent_conversation_messages", "agent_prompt_templates", "agent_tenant_model_policies", "agent_model_pricing", "agent_tenant_usage_budgets", "audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
     .map((table) => db.prepare(`DELETE FROM ${table}`));
   const seed = SEED_STATEMENTS.map((statement) => db.prepare(statement));
   await db.batch([
