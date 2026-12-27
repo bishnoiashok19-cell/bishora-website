@@ -84,3 +84,31 @@ export class D1HandoffRepository implements HandoffRepository {
       .bind(status,new Date().toISOString(),actorId,tenantId,handoffId).run();
   }
 }
+
+export interface StoredTenantModelPolicy {
+  readonly tenantId: string;
+  readonly defaultProviderId: string;
+  readonly defaultModelKey: string;
+  readonly allowedModels: readonly string[];
+  readonly maxOutputTokens: number;
+}
+export class D1TenantModelPolicyRepository {
+  constructor(private readonly db: D1Database) {}
+  async find(tenantId: string): Promise<StoredTenantModelPolicy | null> {
+    const row = await this.db.prepare("SELECT tenant_id,default_provider_id,default_model_key,allowed_models_json,max_output_tokens FROM agent_tenant_model_policies WHERE tenant_id=?")
+      .bind(tenantId).first<{ tenant_id: string; default_provider_id: string; default_model_key: string; allowed_models_json: string; max_output_tokens: number }>();
+    if (!row) return null;
+    let allowedModels: unknown;
+    try { allowedModels = JSON.parse(row.allowed_models_json); } catch { throw new Error("Stored tenant model policy is malformed."); }
+    if (!Array.isArray(allowedModels) || !allowedModels.every((item) => typeof item === "string")) throw new Error("Stored tenant model allowlist is malformed.");
+    return Object.freeze({ tenantId: row.tenant_id, defaultProviderId: row.default_provider_id, defaultModelKey: row.default_model_key, allowedModels: Object.freeze(allowedModels), maxOutputTokens: row.max_output_tokens });
+  }
+}
+export class D1PromptTemplateRepository {
+  constructor(private readonly db: D1Database) {}
+  async find(id: string, version: number) {
+    const row = await this.db.prepare("SELECT id,version,vertical,system_instruction,enabled FROM agent_prompt_templates WHERE id=? AND version=? AND enabled=1")
+      .bind(id,version).first<{ id: string; version: number; vertical: "clinic"|"sales"|"real_estate"|"restaurant"|"ecommerce"|"local_services"; system_instruction: string; enabled: number }>();
+    return row ? Object.freeze({ id: row.id, version: row.version, vertical: row.vertical, systemInstruction: row.system_instruction, enabled: row.enabled === 1 }) : null;
+  }
+}
