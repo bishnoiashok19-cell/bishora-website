@@ -7,7 +7,8 @@ CREATE TABLE clinic_chat_sessions (
   origin TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   last_message_at TEXT,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  UNIQUE (tenant_id, id)
 );
 CREATE INDEX idx_clinic_chat_sessions_tenant ON clinic_chat_sessions(tenant_id,status,last_message_at DESC);
 CREATE TABLE clinic_chat_messages (
