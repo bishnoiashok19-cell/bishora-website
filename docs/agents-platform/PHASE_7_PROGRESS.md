@@ -1,6 +1,6 @@
 # Phase 7 — Communication Channels Progress
 
-Status: IN PROGRESS — website widget, anonymous chat API, staff inbox/replies, handoff lifecycle and template/delivery-ledger foundations are implemented in source. No AI response, live email sender or WhatsApp provider is connected. No checklist item is complete end-to-end.
+Status: IN PROGRESS — website widget, anonymous chat API, staff inbox/replies, handoff lifecycle, guarded optional AI FAQ adapter, retention scheduler, webhook verification helper and outbound queue/template foundations are implemented in source. No live email sender or WhatsApp provider is connected. No checklist item is complete end-to-end.
 
 ## Canonical Phase 7 checklist
 
@@ -49,12 +49,12 @@ Visitor messages and staff replies are persisted and the visitor widget polls fo
 
 | # | Roadmap task | Current status | Remaining |
 |---|---|---|---|
-| 1 | Website chat widget | Partial source implementation | AI/runtime integration, stronger abuse controls, privacy/retention/deletion, configuration and verification |
-| 2 | WhatsApp Business integration | Not implemented | Official Meta WhatsApp Business Platform onboarding, business verification, approved templates, webhook signature verification, opt-in/opt-out, provider adapter and credentials |
-| 3 | Email notifications | Not implemented | Provider-neutral email adapter, verified sender/domain, templates, consent/preferences, retries and delivery webhooks |
+| 1 | Website chat widget | Partial source implementation | Shared Agent Runtime `runAgent` integration, API key configuration, stronger abuse controls, privacy/retention verification and consolidated tests |
+| 2 | WhatsApp Business integration | Framework only | Official Meta onboarding, approved templates, consent records, concrete adapter, webhook route/event persistence, credentials and live verification |
+| 3 | Email notifications | Framework only | Concrete email provider adapter, verified sender/domain, consent preferences, worker dispatch, callbacks, credentials and live verification |
 | 4 | Human support handoff | Partial source implementation | Staff notifications, assignment filters/reassignment, full lifecycle UX and verification |
 | 5 | Conversation channel management | Partial source implementation | Cross-channel identity/linking, filters, channel adapters and verification |
-| 6 | Message templates and delivery logs | Partial source implementation | Template approval/versioning UI, outbound outbox worker, provider callbacks, idempotency/retries/dead-letter and verification |
+| 6 | Message templates and delivery logs | Partial source implementation | Outbox enqueue/dispatch API, provider worker, webhook event persistence, retry/dead-letter processing, template approval/versioning UI and verification |
 
 ## Architecture and safety requirements
 
@@ -106,3 +106,29 @@ Visitor messages and staff replies are persisted and the visitor widget polls fo
 - No real outbound messages, live provider calls, paid resources, production secrets, remote migrations or production deployment.
 - Work only on `feat/bishora-agent-app`; never edit/commit/merge/deploy from `main`.
 - Phase 6 remains IN PROGRESS and unverified. Phase 7 channel integrations must not imply that the Clinic AI Appointment Assistant is complete.
+
+## Further implementation added (source only; not verified)
+
+### Guarded clinic FAQ assistant
+- `apps/clinic-api/src/ai-chat.ts` calls the OpenAI Chat Completions API only when the server-side `OPENAI_API_KEY` secret is configured.
+- The prompt is grounded only in the tenant's active clinic name, doctors and services/fees. No booking, cancellation, availability or other write tools are exposed.
+- Medical/emergency/symptom/medicine terms fail closed to human staff; no diagnosis, prescription or triage. Provider failure or missing key also falls back to staff.
+- This is a clinic-specific model adapter, not yet the shared Agent Runtime `runAgent` path. No key has been configured and no live model call has been made.
+
+### Retention and privacy
+- Migration `0010_retention_and_outbox.sql` adds tenant-configurable chat retention (default 30 days, bounded 1–365 days) and outbound queue schema.
+- Hourly Worker scheduled handler deletes chat sessions/transcripts past the tenant retention period (message rows cascade) and old rate-limit counters.
+- Widget copy now discloses AI scope, retention window and asks visitors not to share sensitive medical details.
+- Scheduled cleanup will not run until migrations are applied and the Worker is deployed with the cron trigger.
+
+### Notification and webhook foundations
+- `apps/agent-runtime/src/channels.ts` now includes fail-closed channel consent matching and bounded retry/error-code helpers.
+- `apps/clinic-api/src/channel-webhooks.ts` provides timestamp-windowed HMAC-SHA256 verification and hashed provider event IDs. It is a reusable helper only; no provider webhook route or credentials are configured.
+- Migration `0010_retention_and_outbox.sql` adds an idempotent tenant-scoped outbound queue. No dispatcher sends queued messages; this prevents accidental outbound delivery before owner-approved provider setup.
+- `OPENAI_MODEL` is a non-secret Worker variable. `OPENAI_API_KEY` must be configured only as a Worker secret after owner approval; never commit it.
+
+### Additional configuration and remaining work
+- Apply migrations 0007–0010 only during the later approved consolidated migration window. None has been applied.
+- Add the OpenAI key with the Cloudflare secret manager only after explicit approval; no key is present in this repository.
+- Implement shared Agent Runtime `runAgent` orchestration, durable outbound dispatcher, webhook event storage/replay protection, provider-specific email/WhatsApp adapters, consent capture/withdrawal UI, and unified cross-channel inbox.
+- No tests, typechecks, builds, migrations or deployments have been run.
