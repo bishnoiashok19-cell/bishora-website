@@ -1,3 +1,5 @@
+import type { AgentRuntimeConfig, AgentRuntimeFeatureFlags } from "./config.js";
+
 /**
  * BISHORA Agent Runtime — provider-neutral foundation.
  *
@@ -162,8 +164,11 @@ export class ToolRegistry {
     agent: AgentDefinition,
     toolId: string,
     input: unknown,
-    options: { readonly timeoutMs?: number; readonly confirmExternalAction?: boolean } = {},
+    options: { readonly timeoutMs?: number; readonly confirmExternalAction?: boolean; readonly featureFlags?: AgentRuntimeFeatureFlags } = {},
   ): Promise<JsonValue> {
+    if (options.featureFlags?.toolExecution !== true) {
+      throw new AgentRuntimeError("Tool execution is disabled by runtime configuration.", "TOOL_NOT_ALLOWED");
+    }
     if (!agent.toolIds.includes(toolId)) {
       throw new AgentRuntimeError("Tool is not enabled for this agent.", "TOOL_NOT_ALLOWED");
     }
@@ -178,7 +183,8 @@ export class ToolRegistry {
     if (!tool.inputValidator(input)) {
       throw new AgentRuntimeError("Tool input failed validation.", "INVALID_TOOL_INPUT");
     }
-    if (tool.risk === "external_side_effect" && options.confirmExternalAction !== true) {
+    if (tool.risk === "external_side_effect" &&
+      (options.featureFlags?.externalActions !== true || options.confirmExternalAction !== true)) {
       throw new AgentRuntimeError(
         "Explicit confirmation is required before this external action.",
         "TOOL_NOT_ALLOWED",
@@ -211,6 +217,7 @@ export class ToolRegistry {
 }
 
 export interface AgentRuntimeDependencies {
+  readonly config: AgentRuntimeConfig;
   readonly agents: AgentRegistry;
   readonly tools: ToolRegistry;
   readonly model: ModelProvider;
@@ -229,6 +236,9 @@ export async function runAgent(
   session: AgentSession,
   input: AgentInput,
 ): Promise<AgentOutput> {
+  if (!dependencies.config.featureFlags.modelExecution) {
+    throw new AgentRuntimeError("Model execution is disabled by runtime configuration.", "MODEL_UNAVAILABLE");
+  }
   const agent = dependencies.agents.get(session.agentId);
   if (!agent) throw new AgentRuntimeError("Agent not found.", "AGENT_NOT_FOUND");
   if (!agent.enabled) throw new AgentRuntimeError("Agent is disabled.", "AGENT_DISABLED");
@@ -239,14 +249,14 @@ export async function runAgent(
     throw new AgentRuntimeError("Role cannot use this agent.", "ROLE_NOT_ALLOWED");
   }
 
-  const maxInput = dependencies.maxInputCharacters ?? 4_000;
+  const maxInput = dependencies.maxInputCharacters ?? dependencies.config.maxInputCharacters;
   const text = input.text.trim();
   if (!text || text.length > maxInput) {
     throw new AgentRuntimeError("Input is empty or exceeds the configured limit.", "INVALID_TOOL_INPUT");
   }
 
   const systemInstruction = await dependencies.buildSystemInstruction(agent, session);
-  const timeoutMs = Math.min(Math.max(dependencies.timeoutMs ?? 15_000, 500), 60_000);
+  const timeoutMs = Math.min(Math.max(dependencies.timeoutMs ?? dependencies.config.modelTimeoutMs, 500), 60_000);
   const controller = new AbortController();
   const timeoutHandle = setTimeout(() => controller.abort("model_timeout"), timeoutMs);
   try {
@@ -256,7 +266,7 @@ export async function runAgent(
         { role: "system", content: systemInstruction },
         { role: "user", content: text },
       ],
-      maxOutputTokens: dependencies.maxOutputTokens ?? 600,
+      maxOutputTokens: dependencies.maxOutputTokens ?? dependencies.config.maxOutputTokens,
       timeoutMs,
       signal: controller.signal,
     }), new Promise<never>((_, reject) => {
