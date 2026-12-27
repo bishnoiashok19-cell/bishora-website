@@ -256,6 +256,8 @@ export interface AgentRuntimeDependencies {
   readonly timeoutMs?: number;
   readonly temperature?: number;
   readonly priorMessages?: readonly ModelMessage[];
+  /** Host callback must verify a user-approved confirmation bound to this session and tool. */
+  readonly confirmExternalAction?: (toolId: string, session: AgentSession) => boolean;
 }
 
 export async function runAgent(
@@ -332,7 +334,7 @@ export async function runAgent(
       for (const call of response.toolCalls) {
         const result = await dependencies.tools.execute(
           session, agent, call.name, call.arguments,
-          { timeoutMs: dependencies.config.toolTimeoutMs, featureFlags: dependencies.config.featureFlags },
+          { timeoutMs: dependencies.config.toolTimeoutMs, featureFlags: dependencies.config.featureFlags, confirmExternalAction: dependencies.confirmExternalAction?.(call.name, session) === true },
         );
         messages.push({
           role: "tool", toolCallId: call.id, name: call.name,
