@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import worker from "../src/index";
 import { listPrivateAppointments, getPrivateAppointment } from "../src/private-appointments.js";
 import type { AuthenticatedPrincipal } from "../../agent-runtime/src/identity.js";
-import { D1ConversationRepository, D1KnowledgeRepository, D1UsageRepository, D1AgentEventRepository, D1HandoffRepository } from "../src/agent-runtime-store.js";
+import { D1ConversationRepository, D1KnowledgeRepository, D1UsageRepository, D1AgentEventRepository, D1HandoffRepository, D1TenantModelPolicyRepository, D1PromptTemplateRepository, D1ModelPricingRepository } from "../src/agent-runtime-store.js";
 import { ConversationMemory } from "../../agent-runtime/src/conversation-memory.js";
 import { TenantKnowledgeBase } from "../../agent-runtime/src/knowledge-base.js";
 import { UsageMeter } from "../../agent-runtime/src/usage-metering.js";
@@ -811,6 +811,16 @@ describe("Phase 2 tenant-scoped runtime persistence", () => {
     const usage = new UsageMeter(new D1UsageRepository(db as unknown as D1Database));
     await usage.record({ id: "usage_t1", tenantId: "tenant_demo_1", agentId: "clinic-agent", conversationId: "conversation_1", providerId: "openai", modelKey: "test-model", inputTokens: 20, outputTokens: 10, estimatedCostMicros: 500, occurredAt: new Date().toISOString() });
     await expect(usage.totals("tenant_demo_1", "2000-01-01T00:00:00.000Z")).resolves.toMatchObject({ inputTokens: 20, outputTokens: 10, estimatedCostMicros: 500 });
+
+    await db.prepare("INSERT INTO agent_tenant_model_policies (tenant_id,default_provider_id,default_model_key,allowed_models_json,max_output_tokens,updated_at) VALUES (?,?,?,?,?,?)")
+      .bind("tenant_demo_1","openai","test-model",'["openai:test-model"]',500,new Date().toISOString()).run();
+    await db.prepare("INSERT INTO agent_model_pricing (provider_id,model_key,input_micros_per_million,output_micros_per_million,effective_from) VALUES (?,?,?,?,?)")
+      .bind("openai","test-model",100,200,"2026-01-01T00:00:00.000Z").run();
+    await db.prepare("INSERT INTO agent_prompt_templates (id,version,vertical,system_instruction,enabled,created_at) VALUES (?,?,?,?,?,?)")
+      .bind("clinic-base",1,"clinic","Safe clinic prompt",1,new Date().toISOString()).run();
+    await expect(new D1TenantModelPolicyRepository(db as unknown as D1Database).find("tenant_demo_1")).resolves.toMatchObject({ defaultProviderId: "openai", allowedModels: ["openai:test-model"] });
+    await expect(new D1ModelPricingRepository(db as unknown as D1Database).find("openai","test-model","2026-06-01T00:00:00.000Z")).resolves.toMatchObject({ inputMicrosPerMillion: 100 });
+    await expect(new D1PromptTemplateRepository(db as unknown as D1Database).find("clinic-base",1)).resolves.toMatchObject({ systemInstruction: "Safe clinic prompt" });
 
     const logger = new AgentEventLogger(new D1AgentEventRepository(db as unknown as D1Database));
     await logger.write({ id: "event_t1", tenantId: "tenant_demo_1", agentId: "clinic-agent", correlationId: "corr-1", type: "run.completed", occurredAt: new Date().toISOString(), metadata: { channel: "web", phone: "should-not-persist" } });
