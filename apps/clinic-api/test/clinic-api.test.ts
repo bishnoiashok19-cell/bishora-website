@@ -847,6 +847,39 @@ describe("migrations and demo seed", () => {
     ]);
   });
 
+  it("enforces membership tenant/doctor binding and append-only audit storage", async () => {
+    await db.prepare(
+      "INSERT INTO users (id, identity_provider, identity_subject, email_normalized) VALUES (?, ?, ?, ?)",
+    ).bind("user_auth_test", "test-oidc", "subject-auth-test", "test@example.invalid").run();
+
+    await db.prepare(
+      "INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, doctor_id) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind("membership_admin", "tenant_demo_1", "user_auth_test", "clinic_admin", "active", null).run();
+
+    await db.prepare(
+      "INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, doctor_id) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind("membership_doctor", "tenant_demo_1", "user_auth_test", "doctor", "active", "doctor_demo_1").run()
+      .catch(() => undefined);
+
+    await expect(db.prepare(
+      "INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, doctor_id) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind("membership_bad_doctor", "tenant_demo_1", "user_auth_test", "doctor", "active", "doctor_demo_2").run())
+      .rejects.toThrow();
+
+    await db.prepare(
+      "INSERT INTO auth_sessions (id, tenant_id, membership_id, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind("session_auth_test", "tenant_demo_1", "membership_admin", "a".repeat(64), "2099-01-01T00:00:00.000Z").run();
+
+    await db.prepare(
+      "INSERT INTO audit_events (id, tenant_id, actor_user_id, actor_role, action, entity_type, request_id, outcome, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind("audit_auth_test", "tenant_demo_1", "user_auth_test", "clinic_admin", "membership.created", "membership", "request-auth-test", "success", "{}").run();
+
+    await expect(db.prepare("UPDATE audit_events SET action = 'tampered' WHERE id = 'audit_auth_test'").run())
+      .rejects.toThrow(/AUDIT_EVENTS_APPEND_ONLY/);
+    await expect(db.prepare("DELETE FROM audit_events WHERE id = 'audit_auth_test'").run())
+      .rejects.toThrow(/AUDIT_EVENTS_APPEND_ONLY/);
+  });
+
   it("enforces tenant, active-record and expiry guards at the database layer", async () => {
     await db.prepare("INSERT INTO patients (id, tenant_id, name, phone) VALUES ('patient_guard', 'tenant_demo_1', 'Guard Test', '0000000000')").run();
     const insertSql = "INSERT INTO appointments (id, tenant_id, slot_id, doctor_id, service_id, patient_id, source, idempotency_key) VALUES (?, 'tenant_demo_1', ?, ?, ?, 'patient_guard', 'web', ?)";
