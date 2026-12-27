@@ -41,3 +41,39 @@ npm run dev
 ```
 
 Use synthetic data only.
+
+
+## Customer Workspace (Phase 4)
+
+The customer workspace routes are mounted from `src/customer-workspace.ts` and require a Firebase Authentication ID token in the Bearer header. The Worker verifies the RS256 signature against Google's Secure Token JWK set and validates issuer, audience, expiry and verified email where onboarding/invitations require it.
+
+- `GET /api/customer/auth/session` — verify sign-in and list active tenant memberships.
+- `POST /api/customer/onboarding` — create a tenant and owner membership from a verified Firebase account. Clinic AI Agent is assigned only to Clinic/Healthcare business types.
+- `GET|PATCH /api/customer/profile` — read/update business profile.
+- `GET /api/customer/agents` — list purchased/assigned agents.
+- `GET|PATCH /api/customer/agents/:slug/config` — read/save allowlisted configuration for an assigned agent.
+- `GET|POST /api/customer/knowledge` — list/upload tenant-private documents. Upload accepts PDF, TXT, MD and DOCX up to 10 MB. Files are stored in R2 under a tenant-scoped object key.
+- `GET /api/customer/conversations` — list tenant-scoped conversation summaries.
+- `GET /api/customer/usage` — aggregate token/request/cost ledger rows. Values are estimates, not invoices.
+- `GET /api/customer/team` — list tenant members.
+- `POST /api/customer/team/invitations` — create a 7-day, single-use invitation token.
+- `POST /api/customer/team/accept` — accept an invitation using the verified invited email and token.
+- `PATCH /api/customer/team/:membershipId` — change a non-owner member role.
+
+### Required setup before customer sign-in can work
+
+1. Create/enable Firebase Authentication (Email/Password) in the Firebase project.
+2. Set `FIREBASE_PROJECT_ID` in the Worker vars to the actual Firebase project ID.
+3. Set the real D1 database ID in `wrangler.toml` and apply migrations `0001_marketplace.sql` and `0002_customer_workspace.sql`.
+4. Create the R2 bucket `bishora-customer-knowledge` and bind it as `KNOWLEDGE_BUCKET`.
+5. Set website build variables `VITE_MARKETPLACE_API_URL` and `VITE_FIREBASE_API_KEY`. Firebase Web API keys are public identifiers, not server secrets; restrict the key to the intended domains and APIs.
+6. Configure the website's allowed origin in Worker CORS settings.
+
+### Current functional boundaries
+
+- Firebase email/password auth is called from the browser; the website does not store passwords. ID tokens are held in page memory only; refresh requires sign-in again.
+- Invitations are created and can be accepted, but outbound email delivery is not integrated. Deliver invitation tokens only through a secure channel to the exact invited email.
+- Knowledge files are securely uploaded and metadata is recorded. Automated text extraction, malware scanning, chunking, embeddings and retrieval are not connected; documents remain in `pending` status until that pipeline is implemented.
+- Conversation history and usage views are tenant-scoped read models. Runtime ingestion into these tables is not yet connected; empty views are expected until agent traffic is integrated.
+- Usage amounts are estimates from the usage ledger, not subscription invoices or payment status.
+- Customer API routes are not production-ready until the Firebase project, D1 database, R2 bucket, CORS, privacy/retention and security configuration are supplied and verified.
