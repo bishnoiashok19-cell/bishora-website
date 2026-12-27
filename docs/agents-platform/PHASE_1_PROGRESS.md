@@ -2,49 +2,58 @@
 
 Working branch: `feat/bishora-agent-app`
 
-Rule: a task is marked complete only after its implementation and required verification have both passed. A source file existing is not proof that it compiles or is safe for production.
+This tracker distinguishes implementation from verified completion. Code being present is not proof that it compiles, passes tests, or is production-ready.
 
-## Checklist
+## 11-task checklist
 
-- [x] Product blueprint and platform architecture documents are present.
-- [x] Separate-branch workflow is documented; no production merge/deploy is authorized.
-- [~] Runtime types, agent registry, tool registry and execution lifecycle are implemented; compilation and tests are pending.
-- [~] Error model, input validation, tool allowlist/role checks and external-action confirmation are implemented; test coverage is pending.
-- [~] Model and tool deadlines now abort through AbortSignal and enforce a bounded caller response; adapters must honor the signal to stop underlying work. Timeout/idempotency tests are pending.
-- [~] Explicit runtime configuration and fail-closed feature flags are implemented; validation tests are pending.
-- [x] Runtime developer setup and host integration contract are documented.
+- [x] Product architecture and roadmap — blueprint and platform architecture are documented.
+- [x] Initial Agent Runtime structure — provider-neutral contracts, registries and run lifecycle are implemented.
+- [x] Identity and tenant security helpers — verified-identity contract, membership resolution, role policy and tenant-scoped repository helpers are implemented.
+- [x] Audit event contract — typed audit events, metadata guard and D1 append-only audit table/adapter are implemented.
+- [x] Backend service contracts — D1 identity/session/audit adapters and host integration contracts are present.
+- [x] Appointment service contracts — clinic API and appointment booking schema/service foundation already exists on this branch.
+- [~] Runtime hardening and error handling — bounded deadlines, AbortSignal cancellation, input/role/tenant/tool checks and fail-closed feature flags are implemented; typecheck/tests are pending.
+- [~] Database architecture and migrations — D1 migration 0003 adds users, memberships, opaque sessions and audit events; migration application and constraint tests are pending.
+- [~] Authentication and session management — opaque hashed-token session lifecycle, secure cookie helpers and session-backed request authentication are implemented. External identity-provider verification/selection remains deliberately unconnected.
+- [~] Role-based access control (RBAC) — clinic role permission matrix and doctor-specific appointment scoping are implemented; automated verification is pending.
+- [~] Tenant isolation backend implementation — tenant-scoped repository contracts, D1 composite foreign keys and server-derived principal/session scope are implemented. Private clinic CRUD endpoints and full endpoint-level isolation tests remain future work.
 
-Legend:
-- `[x]` verified/documented foundation is present.
-- `[~]` implementation is present but not yet verified by the consolidated OpenCode run.
-- `[ ]` not started.
+## Phase 1 implementation deliverables
 
-## Files added or changed in this phase
+- `apps/agent-runtime/src/index.ts` — runtime, tool guardrails, deadlines and cancellation.
+- `apps/agent-runtime/src/config.ts` — validated limits and fail-closed flags.
+- `apps/agent-runtime/src/identity.ts` — verified identity contract, membership resolution and clinic RBAC.
+- `apps/agent-runtime/src/tenant.ts` — tenant repository scopes and doctor-bound appointment predicates.
+- `apps/agent-runtime/src/session.ts` — random opaque tokens, SHA-256 storage hashes, expiry, revocation and secure cookie helpers.
+- `apps/agent-runtime/src/audit.ts` — append-only audit event contract and sensitive metadata guard.
+- `apps/agent-runtime/test/runtime.test.ts` — runtime, policy, timeout, config, identity, tenant and session tests.
+- `apps/clinic-api/migrations/0003_identity_memberships_audit.sql` — user, tenant membership, session and append-only audit schema.
+- `apps/clinic-api/src/identity-store.ts` — D1-backed membership, session and audit adapters.
+- `apps/clinic-api/src/auth.ts` — server-side session-to-principal resolution and mutation-origin guard.
+- `apps/clinic-api/test/clinic-api.test.ts` — migration, membership/doctor binding and audit immutability tests.
+- `.github/workflows/agent-platform-ci.yml` — CI for website build, runtime tests and clinic API tests on this development branch only.
 
-- `apps/agent-runtime/src/index.ts` — runtime timeout/cancellation hardening and provider/tool cancellation contract.
-- `apps/agent-runtime/src/config.ts` — validated limits and fail-closed feature flags.
-- `apps/agent-runtime/README.md` — local setup, host integration and safety requirements.
-- `docs/agents-platform/PHASE_1_PROGRESS.md` — this checklist.
+## Verification state
 
-## Verification still required
+A consolidated CI workflow has been added. Its result must be checked before marking the implementation verified. OpenCode should still perform a local end-to-end review after CI, especially on the full application checkout.
 
-The owner requested one consolidated OpenCode verification pass later. Do not mark the pending items complete before that pass. It must include:
+Required checks:
+1. Website typecheck and production build.
+2. Agent runtime strict TypeScript typecheck and Vitest suite.
+3. Clinic Worker strict typecheck and Vitest/D1 suite, including migration 0003.
+4. Verify session revocation, suspended membership, suspended tenant and doctor-only data scoping.
+5. Review timeout/idempotency behavior for operations whose downstream adapter may complete after the caller times out.
+6. Review private route integration and origin/CSRF handling before enabling cookie-authenticated mutations.
 
-1. Runtime TypeScript typecheck with the existing strict compiler settings.
-2. Unit tests for duplicate agent/tool registration and enabled-agent filtering.
-3. Authorization tests for tenant mismatch, role mismatch and tool allowlist enforcement.
-4. Input validator rejection and external-action confirmation tests.
-5. Timeout tests proving callers receive a bounded failure even when a mock adapter ignores AbortSignal.
-6. Cancellation tests proving cooperative adapters receive an aborted signal.
-7. Configuration tests for defaults, valid overrides, invalid bounds and fail-closed feature flags.
-8. Regression checks that existing clinic booking behavior and public website build remain unchanged.
+## Explicit boundaries — not live yet
 
-## Explicitly not part of Phase 1
+- No identity provider has been selected or connected. There is no production login/SSO flow.
+- No private clinic dashboard CRUD endpoints are enabled.
+- No production D1 database has been provisioned or migrated.
+- No real users or patient data have been imported.
+- No secrets, OpenAI API calls, WhatsApp integration, billing or production deployment were configured.
+- No merge to `main` is authorized.
 
-- Selecting a production identity provider.
-- Connecting Firebase Authentication or provisioning cloud resources.
-- Enabling live OpenAI calls or adding API credentials.
-- Production database setup, real tenant onboarding or real patient data.
-- WhatsApp, billing, deployment, merge or production launch.
+## Completion rule
 
-Those require later phases and, where relevant, explicit owner approval.
+Phase 1 implementation is ready for consolidated verification, but it is not marked fully verified until CI and the requested OpenCode test pass succeed. Production authentication requires the owner to approve an identity provider and deployment/session topology.
