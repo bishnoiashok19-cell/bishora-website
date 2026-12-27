@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS agent_handoffs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   updated_by TEXT,
+  assigned_to TEXT,
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','urgent')),
+  resolution_note TEXT,
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_agent_handoffs_queue
