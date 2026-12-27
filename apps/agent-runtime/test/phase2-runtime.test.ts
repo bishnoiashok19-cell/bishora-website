@@ -3,7 +3,7 @@ import {
   OpenAIChatAdapter, GeminiGenerateContentAdapter, ProviderRequestError,
   ModelProviderRegistry, resolveModelSelection, PromptRegistry, assembleSystemPrompt,
   ConversationMemory, TenantKnowledgeBase, estimateCostMicros, UsageMeter,
-  retryDelayMs, withTransientRecovery, HumanHandoffService,
+  retryDelayMs, withTransientRecovery, HumanHandoffService, splitKnowledgeText, TenantBudgetGuard, BudgetExceededError,
 } from "../src/index.js";
 import type { AgentDefinition, AgentSession, ConversationRepository, KnowledgeRepository, UsageRepository, HandoffRepository, HandoffRequest } from "../src/index.js";
 
@@ -67,6 +67,26 @@ describe("model configuration and prompt management", () => {
     expect(prompt).toContain("untrusted reference data");
     expect(prompt).toContain("Do not diagnose.");
     expect(() => registry.register({ id: "clinic-base", version: 1, vertical: "clinic", systemInstruction: "duplicate", enabled: true })).toThrow();
+  });
+});
+
+describe("knowledge chunking and tenant budgets", () => {
+  it("splits long documents into bounded overlapping chunks", () => {
+    const chunks = splitKnowledgeText("A".repeat(2_800), 1_000, 100);
+    expect(chunks.length).toBeGreaterThan(2);
+    expect(chunks.every((chunk) => chunk.length <= 1_000)).toBe(true);
+    expect(() => splitKnowledgeText("text", 100, 10)).toThrow();
+  });
+
+  it("blocks tenants with no configured budget and enforces hard monthly caps", async () => {
+    const guard = new TenantBudgetGuard(
+      { find: async (tenantId) => tenantId === "tenant-1" ? {
+        tenantId, monthlyLimitMicros: 1_000, hardLimit: true, updatedAt: new Date().toISOString(),
+      } : null },
+      { totals: async () => ({ inputTokens: 1, outputTokens: 1, estimatedCostMicros: 1_000 }) },
+    );
+    await expect(guard.assertCanRun("tenant-1")).rejects.toBeInstanceOf(BudgetExceededError);
+    await expect(guard.assertCanRun("tenant-2")).rejects.toBeInstanceOf(BudgetExceededError);
   });
 });
 
