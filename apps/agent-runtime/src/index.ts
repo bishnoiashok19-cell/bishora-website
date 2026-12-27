@@ -387,3 +387,4 @@ export * from "./provider-registry-factory.js";
 export * from "./customer-workspace.js";
 
 export * from "./customer-workspace-service.js";
+export * from "./channels.js";
