@@ -28,6 +28,16 @@ Added `apps/marketplace-api/migrations/0005_saas_billing.sql`:
 - Seeds a zero-cost Free plan with a 14-day trial allowance and starter entitlements.
 - Migration is source only and has not been applied.
 
+### Customer Workspace billing UI
+
+Updated `src/pages/CustomerDashboard.tsx` under Usage & Billing:
+- Loads tenant billing overview and active plan catalogue.
+- Displays current subscription, plan, status and trial/period dates.
+- Owner/admin controls to start a free trial, request a plan change and schedule/undo cancellation.
+- Displays persisted invoice and payment-attempt history when records exist.
+- Clearly indicates that online checkout is not enabled until a provider is configured.
+- UI source is not yet verified and depends on migration 0005 being applied.
+
 ### Tenant billing API
 
 Added `apps/marketplace-api/src/billing.ts` and mounted it from `apps/marketplace-api/src/index.ts`.
