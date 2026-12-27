@@ -111,3 +111,16 @@ The restricted BISHORA Platform Admin interface is available at /platform-admin 
 Current UI areas: overview, tenant directory/search and detail panel, tenant lifecycle controls, agent catalogue and lifecycle, manual subscriptions, usage ledger, audit/operational logs and support tickets with an internal-note action. Some newly added API controls (plan editing, budget configuration and agent version management) do not yet have complete dashboard forms.
 
 Phase 5 remains in progress and is not production-ready. Firebase/D1/R2 configuration, secure super-admin provisioning, entitlement enforcement, event ingestion, provider cost ingestion, polished admin UX and consolidated security/testing remain outstanding.
+
+
+## Customer Billing API (Phase 8 — in progress)
+
+Tenant-authenticated billing routes are mounted from `src/billing.ts`:
+- `GET /api/customer/billing/plans`
+- `GET /api/customer/billing/overview`
+- `POST /api/customer/billing/trial`
+- `POST /api/customer/billing/checkout` (fails closed until a provider is configured)
+- `POST /api/customer/billing/change-plan`
+- `POST /api/customer/billing/cancel`
+
+Migration `0005_saas_billing.sql` adds trial/period/cancellation fields, invoices, payment attempts, plan-change requests and webhook idempotency storage. It also seeds a Free plan. The migration is source only and has not been applied. No real payment gateway, recurring charge, invoice generation or provider webhook is active. See `docs/agents-platform/PHASE_8_PROGRESS.md` for the implementation boundary and remaining work.
