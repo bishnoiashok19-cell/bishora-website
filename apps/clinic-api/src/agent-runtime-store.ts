@@ -121,3 +121,12 @@ export class D1ModelPricingRepository {
     return row ? Object.freeze({ inputMicrosPerMillion: row.input_micros_per_million, outputMicrosPerMillion: row.output_micros_per_million }) : null;
   }
 }
+
+export class D1TenantUsageBudgetRepository {
+  constructor(private readonly db: D1Database) {}
+  async find(tenantId: string) {
+    const row = await this.db.prepare("SELECT tenant_id,monthly_limit_micros,hard_limit,updated_at FROM agent_tenant_usage_budgets WHERE tenant_id=?")
+      .bind(tenantId).first<{ tenant_id: string; monthly_limit_micros: number; hard_limit: number; updated_at: string }>();
+    return row ? Object.freeze({ tenantId: row.tenant_id, monthlyLimitMicros: row.monthly_limit_micros, hardLimit: row.hard_limit === 1, updatedAt: row.updated_at }) : null;
+  }
+}
