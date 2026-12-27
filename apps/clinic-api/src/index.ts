@@ -1,5 +1,7 @@
 import { handleClinicManagement } from "./clinic-management";
 import { handlePublicChat } from "./public-chat";
+import { dispatchDueMessages } from "./outbox-worker";
+import { handleProviderWebhook } from "./provider-webhook-routes";
 
 interface Env {
   DB: D1Database;
@@ -7,6 +9,13 @@ interface Env {
   FIREBASE_PROJECT_ID?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM?: string;
+  META_WHATSAPP_TOKEN?: string;
+  META_PHONE_NUMBER_ID?: string;
+  META_GRAPH_VERSION?: string;
+  META_WEBHOOK_APP_SECRET?: string;
+  EMAIL_WEBHOOK_SECRET?: string;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -76,6 +85,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }
+  const webhookResponse = await handleProviderWebhook(request, env);
+  if (webhookResponse) return webhookResponse;
   const publicChatResponse = await handlePublicChat(request, env);
   if (publicChatResponse) return publicChatResponse;
 
@@ -271,6 +282,7 @@ export default {
           )
       `).run();
       await env.DB.prepare("DELETE FROM clinic_chat_rate_limits WHERE window_started_at < unixepoch() - 86400").run();
+      await dispatchDueMessages(env);
     })());
   },
 };
