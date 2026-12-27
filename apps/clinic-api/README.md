@@ -72,3 +72,19 @@ Migrations are committed as source only and have not been applied in this work.
 ## Clinical safety
 
 The assistant must not diagnose, prescribe or replace clinical judgement. Urgent or uncertain requests must be directed to qualified clinic staff or appropriate urgent care. Use fictional data only during development; do not put real patient information in logs, demo data or test fixtures.
+
+
+### Clinic Knowledge Base (initial source implementation)
+
+- `POST /api/clinic/knowledge` — clinic-admin-only plain-text/Markdown document ingestion; 20–50,000 characters, chunked into tenant-scoped D1 rows.
+- `GET /api/clinic/knowledge` — list active tenant documents.
+- `GET /api/clinic/knowledge/search?q=...` — tenant-scoped lexical substring search (not embeddings/semantic retrieval).
+- `DELETE /api/clinic/knowledge/:documentId` — clinic-admin-only soft delete plus chunk removal.
+- Migration `0006_clinic_knowledge_base.sql` must be applied in a non-production environment only after the owner authorizes the consolidated migration stage.
+- Do not place patient records, identifiable patient data or other sensitive personal information in the clinic knowledge base. PDF/DOCX extraction, malware scanning and AI runtime retrieval are not implemented.
+
+### Patient record deletion and schedule/reschedule UI
+
+- `DELETE /api/clinic/patients/records/:recordId` — tenant/doctor-scoped deletion for clinic admins/doctors, with audit event; the workspace currently exposes the button to clinic admins only.
+- Clinic Workspace now includes schedule exception entry/list and a same-doctor/service reschedule slot picker. These flows remain unverified until consolidated testing.
+- Patient-record file signature validation is not malware scanning. Do not upload real patient records before a malware scanning/quarantine workflow and security review are configured.
