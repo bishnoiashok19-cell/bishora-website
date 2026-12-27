@@ -86,6 +86,40 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
       : await env.DB.prepare("SELECT id,business_name AS businessName,business_type AS businessType,contact_email AS contactEmail,created_at AS createdAt FROM customer_tenants ORDER BY created_at DESC LIMIT ? OFFSET ?").bind(limit,cursor).all();
     return response({ tenants: rows.results, limit, offset: cursor });
   }
+  if (url.pathname === "/api/platform/admin/agents" && request.method === "POST") {
+    const denied = requirePermission("agents:manage"); if (denied) return denied;
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const slug = typeof body?.slug === "string" ? body.slug.trim().toLowerCase() : "";
+    const displayName = typeof body?.displayName === "string" ? body.displayName.trim().slice(0,100) : "";
+    const vertical = typeof body?.vertical === "string" ? body.vertical.trim().slice(0,60) : "";
+    const description = typeof body?.description === "string" ? body.description.trim().slice(0,500) : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || displayName.length < 2 || !vertical || reason.length < 5) return error("VALIDATION_ERROR","Valid slug, display name, vertical and audit reason are required.",400);
+    await env.DB.prepare("INSERT INTO platform_agent_catalog(slug,display_name,vertical,description,visibility,updated_by) VALUES(?,?,?,?, 'draft', ?)")
+      .bind(slug,displayName,vertical,description,admin.id).run().catch(() => null);
+    const created = await env.DB.prepare("SELECT slug FROM platform_agent_catalog WHERE slug=?").bind(slug).first();
+    if (!created) return error("AGENT_CREATE_FAILED","Could not create agent catalog entry; slug may already exist.",409);
+    await recordAudit(env,admin,"agent.created","agent",slug,reason,request);
+    return response({ created:true,slug,visibility:"draft" },201);
+  }
+  const assignmentMatch = url.pathname.match(/^\/api\/platform\/admin\/agents\/([a-z0-9-]+)\/assignments$/);
+  if (assignmentMatch && request.method === "POST") {
+    const denied = requirePermission("agents:manage"); if (denied) return denied;
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const tenantId = typeof body?.tenantId === "string" ? body.tenantId.trim() : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!tenantId || reason.length < 5) return error("VALIDATION_ERROR","Tenant ID and audit reason are required.",400);
+    const [tenant,agent] = await Promise.all([
+      env.DB.prepare("SELECT id FROM customer_tenants WHERE id=?").bind(tenantId).first(),
+      env.DB.prepare("SELECT slug,display_name AS displayName,current_version AS version,visibility FROM platform_agent_catalog WHERE slug=?").bind(assignmentMatch[1]).first<{slug:string;displayName:string;version:string;visibility:string}>(),
+    ]);
+    if (!tenant) return error("TENANT_NOT_FOUND","Customer tenant was not found.",404);
+    if (!agent || agent.visibility !== "published") return error("AGENT_NOT_PUBLISHED","Only published agents can be assigned to a customer.",409);
+    await env.DB.prepare("INSERT INTO customer_purchased_agents(tenant_id,agent_slug,agent_version,display_name,status) VALUES(?,?,?,?, 'pending_setup') ON CONFLICT(tenant_id,agent_slug) DO NOTHING")
+      .bind(tenantId,agent.slug,agent.version,agent.displayName).run();
+    await recordAudit(env,admin,"agent.assigned","tenant_agent",tenantId+":"+agent.slug,reason,request);
+    return response({ assigned:true,tenantId,agentSlug:agent.slug });
+  }
   if (url.pathname === "/api/platform/admin/agents" && request.method === "GET") {
     const denied = requirePermission("agents:read"); if (denied) return denied;
     const rows = await env.DB.prepare("SELECT slug,display_name AS displayName,vertical,description,current_version AS version,visibility,created_at AS createdAt,updated_at AS updatedAt FROM platform_agent_catalog ORDER BY display_name").all();
