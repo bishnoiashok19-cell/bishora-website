@@ -93,7 +93,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   await audit(env,staff,"staff.invited","clinic_staff_invitation",inviteId);
   return reply({created:true,invitationToken:token,expiresInDays:7,delivery:"manual_until_email_provider_is_configured"},201);
  }
- const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules(?:\/(?:generate|exceptions))?|appointments|patients(?:\\/records(?:\\/[a-f0-9_-]+)?)?)$/);
+ const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules(?:\/(?:generate|exceptions))?|appointments|patients(?:\/records(?:\/[a-f0-9_-]+)?)?)$/);
  if(!clinicMatch)return fail("NOT_FOUND","Clinic route not found.",404);
  const resource=clinicMatch[1];
  if(resource==="profile"&&method==="GET"){
@@ -237,7 +237,18 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const rows=await env.DB.prepare("SELECT id,record_type AS recordType,display_name AS displayName,media_type AS mediaType,size_bytes AS sizeBytes,created_at AS createdAt FROM clinic_patient_record_refs r WHERE tenant_id=? AND patient_id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=r.tenant_id AND a.patient_id=r.patient_id AND a.doctor_id=?)) ORDER BY created_at DESC LIMIT 100").bind(staff.tenantId,patientId,staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).all();
   await audit(env,staff,"patient.records.listed","patient",patientId);return reply({records:rows.results});
  }
- const recordMatch=url.pathname.match(/^\\/api\\/clinic\\/patients\\/records\\/([a-f0-9_-]+)$/);
+ const recordMatch=url.pathname.match(/^\/api\/clinic\/patients\/records\/([a-f0-9_-]+)$/);
+ if(resource==="patients"&&recordMatch&&method==="DELETE"){
+  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can delete patient records.",403);
+  if(!env.PATIENT_RECORDS)return fail("STORAGE_NOT_CONFIGURED","Private patient-record storage is not configured.",503);
+  const row=await env.DB.prepare("SELECT id,patient_id AS patientId,object_key AS objectKey FROM clinic_patient_record_refs WHERE tenant_id=? AND id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=clinic_patient_record_refs.tenant_id AND a.patient_id=clinic_patient_record_refs.patient_id AND a.doctor_id=?))").bind(staff.tenantId,recordMatch[1],staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).first<{id:string;patientId:string;objectKey:string}>();
+  if(!row)return fail("NOT_FOUND","Patient record not found in your permitted clinic scope.",404);
+  await env.PATIENT_RECORDS.delete(row.objectKey);
+  const removed=await env.DB.prepare("DELETE FROM clinic_patient_record_refs WHERE tenant_id=? AND id=?").bind(staff.tenantId,row.id).run();
+  if(!removed.meta.changes)return fail("DELETE_FAILED","Record metadata could not be removed.",500);
+  await audit(env,staff,"patient.record.deleted","patient_record",row.id);
+  return reply({deleted:true,recordId:row.id});
+ }
  if(resource==="patients"&&recordMatch&&method==="GET"){
   if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can download patient records.",403);
   if(!env.PATIENT_RECORDS)return fail("STORAGE_NOT_CONFIGURED","Private patient-record storage is not configured.",503);
