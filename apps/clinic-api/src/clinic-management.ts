@@ -107,7 +107,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const messageId=makeId("chatmsg");
   await env.DB.batch([
    env.DB.prepare("INSERT INTO clinic_chat_messages(id,tenant_id,session_id,direction,body) VALUES(?,?,?,'staff',?)").bind(messageId,staff.tenantId,sessionId,message),
-   env.DB.prepare("UPDATE clinic_chat_sessions SET status='waiting_for_human',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(staff.tenantId,sessionId),
+   env.DB.prepare("UPDATE clinic_chat_sessions SET status='open',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(staff.tenantId,sessionId),
   ]);
   await audit(env,staff,"chat.staff_reply","clinic_chat_session",sessionId);
   return reply({sent:true,messageId,status:"saved"},201);
