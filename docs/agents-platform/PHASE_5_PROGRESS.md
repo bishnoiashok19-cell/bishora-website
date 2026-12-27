@@ -99,14 +99,23 @@ Status: IN PROGRESS — backend control-plane foundations and an initial Admin D
 - Seeded known agent slugs as unpublished drafts only; no agent is automatically published.
 - Platform admin accounts must be provisioned out-of-band after Firebase UID verification. Migration intentionally does not create a default super-admin.
 
+### Additional implementation added in this pass (code added; not tested)
+- Tenant detail API returns business profile, members, purchased agents and subscription summary; audited tenant lifecycle state changes support active/suspended/closed.
+- Support ticket internal-note API is added; notes are private to platform admins and each note creation is audited.
+- Agent semantic-version registry API supports version history and release creation; current catalogue version is updated with an audit event.
+- Plan editing API supports plan name, amount, active state and JSON entitlements with permission checks and an audit reason.
+- Per-tenant monthly usage budget storage and audited budget update/read APIs are added. These are configuration records only; no spend calculation or automatic blocking is claimed.
+- Migration 0004 adds tenant lifecycle fields, agent version history and usage budget storage.
+- Admin UI now opens tenant detail and provides lifecycle controls, and allows platform staff to add internal support notes.
+
 ### Still incomplete within Phase 5
-- Tenant detail view and lifecycle/support profile actions (directory/search is implemented only).
+- Tenant detail page is currently a raw structured detail panel; polished management UX and member-level operations remain.
 - Execute the secure initial super-admin provisioning procedure in the controlled D1 environment (runbook is documented; actual provisioning waits for verified Firebase UID and explicit approval).
-- Support ticket assignment UI and internal notes; ticket create/status/priority API is implemented.
-- Subscription entitlement enforcement into customer agent access and plan editing; manual subscription records/status changes are implemented, but no payment integration.
-- Operational error-event ingestion pipeline and severity/time filters.
-- Agent version lifecycle and bulk assignment management; basic published-agent assignment and catalog lifecycle controls are implemented.
-- Provider cost ingestion, model/API spend drill-down and budget alerts.
+- Support ticket assignment UI remains basic; internal-note API and UI action are now implemented.
+- Subscription entitlement enforcement into customer agent access remains incomplete; plan editing API exists, but no payment integration.
+- Operational error-event ingestion pipeline and severity/time filters remain incomplete; current dashboard can display only events already present in the operational-events table.
+- Agent version create/history API exists; release compatibility policy, rollback and bulk assignment management remain incomplete.
+- Provider-reported cost ingestion, spend drill-down, budget threshold calculations and alerts remain incomplete.
 - End-to-end RBAC, security, tenant-isolation and UI verification during the final consolidated test pass.
 - Firebase project/API URL configuration and out-of-band first super-admin provisioning.
 
