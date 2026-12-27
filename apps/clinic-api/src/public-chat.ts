@@ -1,0 +1,90 @@
+type ChatEnv = { DB: D1Database };
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+});
+const fail = (code: string, message: string, status: number) => json({ error: { code, message } }, status);
+const makeId = () => "chat_" + crypto.randomUUID().replace(/-/g, "");
+const hex = (bytes: Uint8Array) => [...bytes].map((v) => v.toString(16).padStart(2, "0")).join("");
+async function digest(value: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
+}
+async function randomToken(): Promise<string> {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return hex(bytes);
+}
+async function rateLimit(db: D1Database, key: string, limit: number, windowSeconds: number): Promise<boolean> {
+  const now = Math.floor(Date.now() / 1000);
+  const start = now - (now % windowSeconds);
+  await db.prepare(`
+    INSERT INTO clinic_chat_rate_limits(rate_key,window_started_at,request_count)
+    VALUES(?,?,1)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      request_count=CASE WHEN window_started_at=excluded.window_started_at THEN request_count+1 ELSE 1 END,
+      window_started_at=excluded.window_started_at
+  `).bind(key, start).run();
+  const row = await db.prepare("SELECT request_count FROM clinic_chat_rate_limits WHERE rate_key=?").bind(key).first<{request_count:number}>();
+  return (row?.request_count ?? limit + 1) <= limit;
+}
+export async function handlePublicChat(request: Request, env: ChatEnv): Promise<Response | null> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const sessionMatch = path.match(/^\/api\/public\/chat\/([a-z0-9-]+)\/session$/);
+  const messageMatch = path.match(/^\/api\/public\/chat\/sessions\/([A-Za-z0-9_-]{1,100})\/messages$/);
+  if (!sessionMatch && !messageMatch) return null;
+
+  if (sessionMatch && request.method === "POST") {
+    const slug = sessionMatch[1];
+    const origin = request.headers.get("Origin") || "";
+    if (!origin || origin !== url.origin && !/^https?:\/\//.test(origin)) {
+      return fail("ORIGIN_REQUIRED", "A valid website origin is required.", 403);
+    }
+    const clinic = await env.DB.prepare(
+      "SELECT id,name FROM tenants WHERE slug=? AND status='active' LIMIT 1",
+    ).bind(slug).first<{id:string;name:string}>();
+    if (!clinic) return fail("CLINIC_NOT_FOUND", "Clinic chat is not available.", 404);
+
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    if (!await rateLimit(env.DB, "ip:" + await digest(ip), 8, 600)) {
+      return fail("RATE_LIMITED", "Too many chat sessions. Please try again later.", 429);
+    }
+    const token = await randomToken();
+    const sessionId = makeId();
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare(
+      "INSERT INTO clinic_chat_sessions(id,tenant_id,token_hash,status,origin,expires_at) VALUES(?,?,?,'open',?,?)",
+    ).bind(sessionId, clinic.id, await digest(token), origin, expiresAt).run();
+    return json({ sessionId, token, clinicName: clinic.name, expiresAt }, 201);
+  }
+
+  if (messageMatch && request.method === "POST") {
+    const sessionId = messageMatch[1];
+    const token = (request.headers.get("Authorization") || "").match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
+    if (!token) return fail("CHAT_SESSION_REQUIRED", "A valid chat session is required.", 401);
+    const session = await env.DB.prepare(
+      "SELECT id,tenant_id AS tenantId,status,origin,expires_at AS expiresAt FROM clinic_chat_sessions WHERE id=? AND token_hash=? LIMIT 1",
+    ).bind(sessionId, await digest(token)).first<{id:string;tenantId:string;status:string;origin:string;expiresAt:string}>();
+    if (!session || Date.parse(session.expiresAt) <= Date.now() || session.status === "closed") {
+      return fail("CHAT_SESSION_EXPIRED", "This chat session has expired. Please start a new chat.", 401);
+    }
+    const origin = request.headers.get("Origin") || "";
+    if (origin !== session.origin) return fail("ORIGIN_MISMATCH", "This chat session cannot be used from this website.", 403);
+    if (!await rateLimit(env.DB, "session:" + session.id, 12, 600)) {
+      return fail("RATE_LIMITED", "Please wait before sending another message.", 429);
+    }
+    const body = await request.json().catch(() => null) as {message?:unknown}|null;
+    const message = typeof body?.message === "string" ? body.message.trim() : "";
+    if (!message || message.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(message)) {
+      return fail("INVALID_MESSAGE", "Message must contain 1–2000 valid characters.", 400);
+    }
+    const messageId = makeId();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO clinic_chat_messages(id,tenant_id,session_id,direction,body) VALUES(?,?,?,'visitor',?)")
+        .bind(messageId, session.tenantId, session.id, message),
+      env.DB.prepare("UPDATE clinic_chat_sessions SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND tenant_id=?")
+        .bind(session.id, session.tenantId),
+    ]);
+    return json({ accepted: true, messageId, status: "received", replyPending: true }, 202);
+  }
+  return fail("METHOD_NOT_ALLOWED", "Method not allowed.", 405);
+}
