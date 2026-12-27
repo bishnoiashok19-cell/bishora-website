@@ -22,9 +22,14 @@ All authenticated routes require a Firebase ID token in `Authorization: Bearer <
 - `GET /api/clinic/profile`, `PATCH /api/clinic/profile` — view/update clinic details and booking enablement (admin only for writes).
 - `GET /api/clinic/doctors`, `POST /api/clinic/doctors`, `PATCH /api/clinic/doctors` — doctor directory (admin writes).
 - `GET /api/clinic/services`, `POST /api/clinic/services`, `PATCH /api/clinic/services` — services and fee management (admin writes; fee values are minor units, e.g. ₹500 = 50000).
-- `GET /api/clinic/schedules`, `POST /api/clinic/schedules`, `PATCH /api/clinic/schedules` — recurring local-time schedule rules (clinic admin or linked doctor).\n- `POST /api/clinic/schedules/generate` — clinic admin generates up to 32 days of future slots from active rules, skipping past slots and leave/blocked exceptions.\n- `GET /api/clinic/schedules/exceptions`, `POST /api/clinic/schedules/exceptions` — view/create dated doctor exceptions.
+- `GET /api/clinic/schedules`, `POST /api/clinic/schedules`, `PATCH /api/clinic/schedules` — recurring local-time schedule rules (clinic admin or linked doctor).
+- `POST /api/clinic/schedules/generate` — clinic admin generates up to 32 days of future slots from active rules, skipping past slots and leave/blocked exceptions.
+- `GET /api/clinic/schedules/exceptions`, `POST /api/clinic/schedules/exceptions` — view/create dated doctor exceptions.
 - `GET /api/clinic/appointments`, `PATCH /api/clinic/appointments` — scoped appointment list and cancel/complete/no-show/reschedule actions. Rescheduling creates a replacement appointment in a D1 batch and rejects duplicate reschedules of the same original appointment; verification remains pending.
-- `GET /api/clinic/patients?patientId=...` — restricted patient lookup; doctors can only view patients with an appointment assigned to their linked doctor profile.\n- `POST /api/clinic/patients/records?patientId=...` — private R2 upload for PDF/JPEG/PNG (10 MB max), with signature checks and tenant/doctor scope.\n- `GET /api/clinic/patients/records?patientId=...` — list private patient record metadata.\n- `GET /api/clinic/patients/records/:recordId` — authorized private download with no-store headers.
+- `GET /api/clinic/patients?patientId=...` — restricted patient lookup; doctors can only view patients with an appointment assigned to their linked doctor profile.
+- `POST /api/clinic/patients/records?patientId=...` — private R2 upload for PDF/JPEG/PNG (10 MB max), with signature checks and tenant/doctor scope.
+- `GET /api/clinic/patients/records?patientId=...` — list private patient record metadata.
+- `GET /api/clinic/patients/records/:recordId` — authorized private download with no-store headers.
 - `POST /api/clinic/staff/invitations` — admin issues a seven-day invitation for doctor/receptionist; doctor invite must be linked to an existing doctor profile.
 - `POST /api/clinic/staff/invitations/accept` — invitee accepts using verified matching Firebase email and one-time token.
 
@@ -35,7 +40,8 @@ The invitation token is returned to the admin for secure manual delivery because
 Required:
 - `FIREBASE_PROJECT_ID` — Firebase project ID used to verify ID tokens. Configure as a non-secret Wrangler var in the target environment; do not leave the placeholder value.
 - `VITE_FIREBASE_API_KEY` — frontend Firebase Authentication Web API key.
-- `VITE_CLINIC_API_URL` — frontend URL of this Clinic API Worker.\n- R2 binding `PATIENT_RECORDS` — private bucket for patient records; set a real bucket name in `wrangler.toml`.
+- `VITE_CLINIC_API_URL` — frontend URL of this Clinic API Worker.
+- R2 binding `PATIENT_RECORDS` — private bucket for patient records; set a real bucket name in `wrangler.toml`.
 - D1 `DB` binding and a real database ID in `wrangler.toml`.
 
 `wrangler.toml` contains placeholders. Do not deploy until the correct Firebase project, D1 database, CORS origins, secrets and security settings are reviewed and approved.
@@ -47,7 +53,8 @@ The user previously requested that all tests, typechecks, builds and migrations 
 - `0001_initial.sql`: tenants, doctors, services, slots, patients and appointments.
 - `0002_harden_booking_guards.sql`: tenant-scoped slot uniqueness and active-slot booking guard.
 - `0003_clinic_operations.sql`: clinic profile/staff, recurring schedule rules, schedule exceptions, appointment status/reschedule history, private patient-record references, notification outbox and audit events.
-- `0004_clinic_staff_invitations.sql`: expiring, one-time hashed staff invitations.\n- `0005_appointment_notification_outbox.sql`: explicit SMS consent flag and pending booking/cancellation notification events.
+- `0004_clinic_staff_invitations.sql`: expiring, one-time hashed staff invitations.
+- `0005_appointment_notification_outbox.sql`: explicit SMS consent flag and pending booking/cancellation notification events.
 
 Migrations are committed as source only and have not been applied in this work.
 
