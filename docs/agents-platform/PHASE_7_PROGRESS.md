@@ -50,11 +50,11 @@ Visitor messages and staff replies are persisted and the visitor widget polls fo
 | # | Roadmap task | Current status | Remaining |
 |---|---|---|---|
 | 1 | Website chat widget | Partial source implementation | Shared Agent Runtime `runAgent` integration, API key configuration, stronger abuse controls, privacy/retention verification and consolidated tests |
-| 2 | WhatsApp Business integration | Framework only | Official Meta onboarding, approved templates, consent records, concrete adapter, webhook route/event persistence, credentials and live verification |
-| 3 | Email notifications | Framework only | Concrete email provider adapter, verified sender/domain, consent preferences, worker dispatch, callbacks, credentials and live verification |
+| 2 | WhatsApp Business integration | Provider adapter + signed callback foundation | Meta onboarding, real provider payload normalization, approved templates, credentials, consent capture UI and live verification |
+| 3 | Email notifications | Resend adapter + normalized signed callback foundation | Sender/domain verification, native Svix webhook adapter, credentials, consent capture UI and live verification |
 | 4 | Human support handoff | Partial source implementation | Staff notifications, assignment filters/reassignment, full lifecycle UX and verification |
 | 5 | Conversation channel management | Partial source implementation | Cross-channel identity/linking, filters, channel adapters and verification |
-| 6 | Message templates and delivery logs | Partial source implementation | Outbox enqueue/dispatch API, provider worker, webhook event persistence, retry/dead-letter processing, template approval/versioning UI and verification |
+| 6 | Message templates and delivery logs | Outbox worker, delivery callbacks and retry/dead-letter source implemented | Secure enqueue API, template approval/versioning UX, provider event normalization, credentials and end-to-end verification |
 
 ## Architecture and safety requirements
 
@@ -154,3 +154,37 @@ Visitor messages and staff replies are persisted and the visitor widget polls fo
 - Consent capture/withdrawal, channel management UI and privacy/security review remain.
 - Migration `0010` and all earlier Phase 7 migrations remain unapplied. Scheduled retention cleanup is dormant until approved migration and deployment.
 - No test, typecheck, build, migration, or deployment has been run, per the owner's deferred-testing instruction.
+
+## Latest outbound delivery implementation
+
+### Outbox dispatcher
+- Added `apps/clinic-api/src/outbox-worker.ts`, called by the existing hourly scheduled handler.
+- Claims up to 10 due records per run with a conditional status transition, checks hashed-recipient tenant/channel consent, and blocks missing/revoked/purpose-mismatched consent.
+- Checks tenant-owned template channel/purpose/active state; WhatsApp requires an approved template.
+- Email adapter targets Resend API; WhatsApp adapter targets the official Meta Cloud API template-message endpoint. Both require Worker secrets and fail closed if configuration is missing.
+- Provider IDs and safe error codes are written to the outbox and delivery ledger. Failures use bounded retry scheduling and eventually dead-letter; malformed payloads/templates are dead-lettered.
+- No provider credentials were configured and no live message was sent.
+
+### Provider webhook routes
+- Added `POST /api/webhooks/whatsapp` and `POST /api/webhooks/email`.
+- Both validate raw-body HMAC before JSON parsing, enforce a small body cap, hash event IDs for replay protection, and update outbox/delivery-log status by provider message ID.
+- WhatsApp route accepts Meta `X-Hub-Signature-256` with `META_WEBHOOK_APP_SECRET`.
+- Email route currently accepts a normalized HMAC envelope with `x-bishora-signature`; Resend native Svix verification/event normalization is not implemented. Do not configure Resend to call it directly until a verified Svix adapter is added.
+- Provider-specific webhook payload normalization, callback subscription, event-to-message matching and live verification remain.
+
+### Consent and webhook schema
+- Added migration `0011_channel_consent_webhook_events.sql` for tenant-scoped hashed recipient consent and replay-protected provider event hashes.
+- Migrations 0007–0011 remain unapplied. Scheduled retention and dispatch code will not run successfully until the complete migration sequence is applied to an approved non-production environment and the Worker is deployed.
+- Current cron runs hourly; retry timestamps may be sooner, but the next attempt is processed on the next cron tick. A more frequent queue trigger/Durable Object is future operational tuning.
+
+### Still required before Phase 7 can be considered complete
+1. Secure staff-authenticated enqueue API with consent capture/withdrawal UX and audit records.
+2. Native Resend Svix webhook signature verification and provider event normalization.
+3. Meta webhook subscription/challenge verification and native payload normalization (current route is signed normalized callback only, not Meta's full webhook lifecycle).
+4. Approved provider templates, sender/domain setup, Meta business verification and phone number registration.
+5. Configure secrets only after explicit owner approval; no secrets committed.
+6. Apply migrations 0007–0011 only in approved non-production environment.
+7. Consolidated tests for tenant isolation, consent denial, idempotency, retries, dead-letter, webhook signature/replay, retention, provider failure and delivery statuses.
+8. Production deployment and live message verification only after separate explicit approval.
+
+No tests, typechecks, builds, migrations or deployments were run. No live provider requests or outbound messages were sent.
