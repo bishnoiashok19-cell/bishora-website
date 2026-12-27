@@ -224,7 +224,7 @@ function corsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("Origin") || "";
   const headers: Record<string, string> = {
     "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
-    "access-control-allow-headers": "content-type,authorization,x-bishora-tenant",
+    "access-control-allow-headers": "content-type,authorization,x-bishora-tenant,x-record-type,x-display-name",
     "vary": "Origin",
   };
   if (ALLOWED_ORIGINS.has(origin)) headers["access-control-allow-origin"] = origin;
