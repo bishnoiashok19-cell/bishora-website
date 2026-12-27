@@ -95,3 +95,10 @@ CREATE TABLE IF NOT EXISTS agent_model_pricing (
   effective_to TEXT,
   PRIMARY KEY (provider_id, model_key, effective_from)
 );
+
+CREATE TABLE IF NOT EXISTS agent_tenant_usage_budgets (
+  tenant_id TEXT PRIMARY KEY,
+  monthly_limit_micros INTEGER NOT NULL CHECK (monthly_limit_micros >= 0),
+  hard_limit INTEGER NOT NULL DEFAULT 1 CHECK (hard_limit IN (0,1)),
+  updated_at TEXT NOT NULL
+);
