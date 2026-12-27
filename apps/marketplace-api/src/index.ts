@@ -1,0 +1,137 @@
+interface Env {
+  DB: D1Database;
+  APP_ENV: string;
+  ALLOWED_ORIGINS?: string;
+  DEMO_SESSION_MINUTES?: string;
+  DEMO_MESSAGE_LIMIT?: string;
+}
+type JsonRecord = Record<string, unknown>;
+const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
+const DEMO_INTENTS: Record<string, Record<string, string>> = {
+  "clinic-ai-agent": {
+    hours: "Sample: Clinic hours would be answered from the clinic-approved knowledge base. This sandbox does not look up a real clinic.",
+    appointment: "Sample: I can collect your preferred service and time, then ask the clinic system to check availability. This sandbox does not create an appointment.",
+    staff: "Sample: I can prepare a summary for authorised clinic staff. No message is sent from this sandbox.",
+  },
+  "sales-lead-agent": {
+    services: "Sample: I can explain the services listed in the business-approved knowledge base and ask what outcome you are looking for.",
+    qualify: "Sample: I would collect your business type, goal, timeline and preferred contact method before preparing a lead summary.",
+    handoff: "Sample: I can prepare a concise enquiry summary for the sales team. No message is sent in this sandbox.",
+  },
+  "real-estate-agent": {
+    property: "Sample: I can collect your preferred location, property type and budget. Live availability would require a verified property inventory integration.",
+    visit: "Sample: I can collect preferred dates for a site visit. This sandbox does not book or confirm a visit.",
+    handoff: "Sample: I can prepare your requirements for a property consultant. No message is sent in this sandbox.",
+  },
+  "restaurant-agent": {
+    menu: "Sample: Menu answers would be based on the restaurant's approved menu and allergen information.",
+    table: "Sample: I can collect party size and preferred time. A reservation is not created or confirmed in this sandbox.",
+    staff: "Sample: I can prepare a request for restaurant staff. No message is sent in this sandbox.",
+  },
+  "ecommerce-support-agent": {
+    policy: "Sample: I can explain store policies from approved content. This sandbox cannot access customer orders.",
+    return: "Sample: I can collect an order-support request. Account verification and a secure store integration are required before order actions.",
+    staff: "Sample: I can prepare a support summary. No message is sent in this sandbox.",
+  },
+};
+
+const json = (data: unknown, status = 200, headers: HeadersInit = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });
+const fail = (code: string, message: string, status: number) => json({ error: { code, message } }, status);
+const isRecord = (value: unknown): value is JsonRecord => typeof value === "object" && value !== null && !Array.isArray(value);
+const id = (prefix: string) => prefix + "_" + crypto.randomUUID().replace(/-/g, "");
+const text = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const sha256 = async (value: string) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+};
+function corsHeaders(request: Request, env: Env): HeadersInit {
+  const origin = request.headers.get("Origin") || "";
+  const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean);
+  return allowed.includes(origin) ? { "access-control-allow-origin": origin, "access-control-allow-methods": "GET,POST,OPTIONS", "access-control-allow-headers": "content-type", "access-control-max-age": "86400", "vary": "Origin" } : {};
+}
+async function parseBody(request: Request): Promise<JsonRecord | null> {
+  const length = Number(request.headers.get("content-length") || "0");
+  if (length > 12_000) return null;
+  try { const body: unknown = await request.json(); return isRecord(body) ? body : null; } catch { return null; }
+}
+async function rateLimit(request: Request, env: Env, scope: string, max: number): Promise<boolean> {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const day = new Date().toISOString().slice(0, 10);
+  const subject = await sha256(ip + ":" + day + ":" + scope);
+  const result = await env.DB.prepare(
+    "INSERT INTO api_rate_limits (scope, subject_hash, window_start, request_count) VALUES (?, ?, ?, 1) ON CONFLICT(scope, subject_hash, window_start) DO UPDATE SET request_count = request_count + 1 RETURNING request_count",
+  ).bind(scope, subject, day).first<{ request_count: number }>();
+  return (result?.request_count || 0) <= max;
+}
+async function handle(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+  if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "bishora-marketplace-api", environment: env.APP_ENV || "unknown" });
+  if (url.pathname === "/api/public/demo/sessions" && request.method === "POST") {
+    if (!await rateLimit(request, env, "demo-session", 30)) return fail("RATE_LIMITED", "Too many demo sessions. Try again tomorrow.", 429);
+    const body = await parseBody(request);
+    const slug = text(body?.agentSlug, 80);
+    if (!body || !DEMO_AGENTS.has(slug)) return fail("INVALID_AGENT", "Choose a supported marketplace demo.", 400);
+    const minutes = Math.min(Math.max(Number(env.DEMO_SESSION_MINUTES || 30), 5), 60);
+    const token = crypto.randomUUID() + crypto.randomUUID();
+    const sessionId = id("demo");
+    const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString();
+    await env.DB.prepare("INSERT INTO demo_sessions (id, agent_slug, session_token_hash, expires_at) VALUES (?, ?, ?, ?)")
+      .bind(sessionId, slug, await sha256(token), expiresAt).run();
+    return json({ sessionId, token, agentSlug: slug, expiresAt, messageLimit: Math.min(Math.max(Number(env.DEMO_MESSAGE_LIMIT || 10), 1), 20) }, 201);
+  }
+  if (url.pathname === "/api/public/demo/messages" && request.method === "POST") {
+    if (!await rateLimit(request, env, "demo-message", 120)) return fail("RATE_LIMITED", "Demo message limit reached. Try again later.", 429);
+    const body = await parseBody(request);
+    const sessionId = text(body?.sessionId, 100);
+    const token = text(body?.token, 100);
+    const intent = text(body?.intent, 40);
+    if (!body || !sessionId || !token || !intent) return fail("VALIDATION_ERROR", "Session, token and a sample question are required.", 400);
+    const session = await env.DB.prepare("SELECT id, agent_slug AS agentSlug, message_count AS messageCount, expires_at AS expiresAt FROM demo_sessions WHERE id = ? AND session_token_hash = ?")
+      .bind(sessionId, await sha256(token)).first<{ id: string; agentSlug: string; messageCount: number; expiresAt: string }>();
+    if (!session) return fail("SESSION_NOT_FOUND", "Demo session is invalid. Start a new demo.", 404);
+    if (Date.parse(session.expiresAt) <= Date.now()) return fail("SESSION_EXPIRED", "This demo session has expired. Start a new demo.", 410);
+    const limit = Math.min(Math.max(Number(env.DEMO_MESSAGE_LIMIT || 10), 1), 20);
+    if (session.messageCount >= limit) return fail("DEMO_LIMIT_REACHED", "This demo has reached its message limit.", 429);
+    const answer = DEMO_INTENTS[session.agentSlug]?.[intent];
+    if (!answer) return fail("INVALID_INTENT", "Choose one of the sample questions shown in the demo.", 400);
+    const update = await env.DB.prepare("UPDATE demo_sessions SET message_count = message_count + 1 WHERE id = ? AND message_count < ?")
+      .bind(session.id, limit).run();
+    if (!update.success || !update.meta.changes) return fail("DEMO_LIMIT_REACHED", "This demo has reached its message limit.", 429);
+    return json({ answer, remainingMessages: Math.max(0, limit - session.messageCount - 1), synthetic: true });
+  }
+  if (url.pathname === "/api/public/agent-enquiries" && request.method === "POST") {
+    if (!await rateLimit(request, env, "agent-enquiry", 8)) return fail("RATE_LIMITED", "Too many enquiries. Please try again tomorrow.", 429);
+    const body = await parseBody(request);
+    if (!body) return fail("INVALID_BODY", "A valid JSON object is required.", 400);
+    if (text(body.website, 200)) return json({ accepted: true }, 202);
+    const name = text(body.name, 100);
+    const businessName = text(body.businessName, 140);
+    const email = text(body.email, 180).toLowerCase();
+    const phone = text(body.phone, 30);
+    const agentSlug = text(body.agentSlug, 80);
+    const budgetBand = text(body.budgetBand, 40);
+    const requirements = text(body.requirements, 3000);
+    const consent = body.consent === true;
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || requirements.length < 20 || !consent) {
+      return fail("VALIDATION_ERROR", "Name, valid email, at least 20 characters of requirements and consent are required.", 400);
+    }
+    if (phone && !/^\+?[0-9 ()-]{7,20}$/.test(phone)) return fail("INVALID_PHONE", "Enter a valid contact number or leave it blank.", 400);
+    if (!["under-10k", "10k-25k", "25k-50k", "50k-1l", "1l-plus", "discuss"].includes(budgetBand)) return fail("INVALID_BUDGET", "Choose a valid budget range.", 400);
+    if (agentSlug && !DEMO_AGENTS.has(agentSlug)) return fail("INVALID_AGENT", "Choose a valid agent category.", 400);
+    const enquiryId = id("enq");
+    await env.DB.prepare("INSERT INTO agent_enquiries (id, name, business_name, email, phone, agent_slug, budget_band, requirements, consent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(enquiryId, name, businessName || null, email, phone || null, agentSlug || null, budgetBand, requirements, new Date().toISOString()).run();
+    return json({ accepted: true, enquiryId, message: "Your enquiry has been received. The BISHORA team can review it through its secured operations workflow." }, 201);
+  }
+  return fail("NOT_FOUND", "Route not found.", 404);
+}
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const response = await handle(request, env);
+    const headers = new Headers(response.headers);
+    for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  },
+};
