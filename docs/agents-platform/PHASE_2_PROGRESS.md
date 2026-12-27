@@ -8,8 +8,8 @@ Testing policy: no local or production test run is claimed. Consolidated verific
 
 - [~] 1. AI Model Provider integration layer — provider-neutral ModelProvider contract and provider registry exist; adapters and runtime selection are implemented as foundations. Host execution wiring remains.
 - [~] 2. OpenAI/Gemini जैसे providers के adapters — REST adapters implemented for OpenAI Chat Completions and Gemini generateContent. No API keys or live calls configured; no live provider verification.
-- [~] 3. Model selection और configuration — tenant allowlist resolver, model enablement and output-token bounds implemented. Persistent tenant policy administration and per-model pricing catalogue remain.
-- [~] 4. Prompt management system — versioned prompt registry and context assembly implemented. Persistent prompt authoring/version rollout UI and approval workflow remain.
+- [~] 3. Model selection और configuration — tenant allowlist resolver, model enablement and output-token bounds implemented. Tenant model policy and effective-date pricing tables/repositories are now present; admin UI, policy change audit and pricing maintenance workflow remain.
+- [~] 4. Prompt management system — versioned prompt registry and context assembly implemented. Versioned prompts now have a D1 read repository; authoring/version rollout UI and approval workflow remain.
 - [~] 5. Tool calling और permission system — role/tenant/tool allowlist, input validation, external action confirmation and cancellation foundation exists from Phase 1. Provider-native tool-call parsing and multi-step orchestration remain.
 - [~] 6. Conversation memory — tenant-scoped conversation service and D1 repository implemented. Retention automation, encryption/key lifecycle and user-facing history controls remain.
 - [~] 7. Knowledge Base / document retrieval — tenant-scoped document service, D1 persistence and keyword retrieval implemented. File parsing, chunking, embeddings/vector retrieval, ranking evaluation and upload UI remain.
@@ -29,7 +29,7 @@ Testing policy: no local or production test run is claimed. Consolidated verific
 - `apps/agent-runtime/src/agent-observability.ts` — event logging and bounded transient retry.
 - `apps/agent-runtime/src/human-handoff.ts` — handoff lifecycle.
 - `apps/clinic-api/migrations/0004_agent_runtime_persistence.sql` — runtime persistence schema.
-- `apps/clinic-api/src/agent-runtime-store.ts` — D1 repositories for memory, knowledge, usage, events and handoffs.
+- `apps/clinic-api/src/agent-runtime-store.ts` — D1 repositories for memory, knowledge, usage, events, handoffs, tenant model policy, effective-date pricing and versioned prompts.
 - `apps/agent-runtime/test/phase2-runtime.test.ts` — provider, model, prompt, memory, knowledge, usage, retry and handoff tests.
 - `apps/clinic-api/test/clinic-api.test.ts` — D1 persistence integration coverage added.
 
@@ -39,7 +39,7 @@ Implementation foundations exist for all 10 checklist items. None are marked ful
 
 ## Explicit limitations
 
-- No provider API key configured; no OpenAI/Gemini live request made.
+- No provider API key configured; no OpenAI/Gemini live request made. Adapter headers protect server credentials from caller-supplied header overrides.
 - No production D1 database migration or deployment.
 - No vector database/embedding pipeline; retrieval is keyword-based baseline only.
 - No staff handoff notifications or assignment dashboard.
