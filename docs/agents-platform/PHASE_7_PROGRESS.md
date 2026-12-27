@@ -34,9 +34,11 @@ This is a type/policy foundation only. The following implementation has since be
 ### Website chat widget source implementation added
 
 - `apps/clinic-api/migrations/0007_public_chat_widget.sql`: tenant-scoped chat sessions/messages and rate-limit counters.
+- `apps/clinic-api/migrations/0008_chat_handoff_workflow.sql`: explicit handoff status, claim owner and timestamps.
+- `apps/clinic-api/migrations/0009_channel_templates_delivery_logs.sql`: tenant-scoped templates and redacted delivery ledger schema.
 - `apps/clinic-api/src/public-chat.ts`: public clinic session issuance, high-entropy bearer token (only token hash persisted), strict origin allowlist, 24-hour expiry, message-size validation, session/message rate limits and visitor transcript polling.
-- `apps/clinic-api/src/clinic-management.ts`: clinic-admin/receptionist-only tenant-scoped inbox list, transcript read and staff reply persistence with audit event.
-- `src/pages/ClinicWorkspace.tsx`: clinic staff Chat Inbox tab for admins/receptionists; visitors can poll and display staff replies.
+- `apps/clinic-api/src/clinic-management.ts`: clinic-admin/receptionist-only tenant-scoped inbox, transcript and staff replies; audited handoff request/claim/resolve endpoints; clinic-admin template create/list/activate controls; tenant-scoped delivery-log read endpoint.
+- `src/pages/ClinicWorkspace.tsx`: clinic staff Chat Inbox tab for admins/receptionists with Claim, Resolve and Request Handoff controls; visitor widget polls and displays staff replies.
 - `apps/clinic-api/src/index.ts`: mounts public chat handler before clinic API routing.
 - `src/components/ClinicChatWidget.tsx`: responsive, keyboard-accessible widget with explicit disclosure that AI replies and staff handoff are not enabled.
 - `src/pages/ClinicAgent.tsx`: mounts widget only when `VITE_CLINIC_API_URL` and `VITE_CLINIC_CHAT_SLUG` are configured.
@@ -50,9 +52,9 @@ Visitor messages and staff replies are persisted and the visitor widget polls fo
 | 1 | Website chat widget | Partial source implementation | AI/runtime integration, stronger abuse controls, privacy/retention/deletion, configuration and verification |
 | 2 | WhatsApp Business integration | Not implemented | Official Meta WhatsApp Business Platform onboarding, business verification, approved templates, webhook signature verification, opt-in/opt-out, provider adapter and credentials |
 | 3 | Email notifications | Not implemented | Provider-neutral email adapter, verified sender/domain, templates, consent/preferences, retries and delivery webhooks |
-| 4 | Human support handoff | Partial source implementation | Explicit handoff/assignment/claim/resolve lifecycle, audit refinements, notifications and verification |
-| 5 | Conversation channel management | Partial source implementation | Unified inbox filters, staff ownership/assignment, cross-channel identity/linking and verification |
-| 6 | Message templates and delivery logs | Contract foundation only | Template CRUD/approval/versioning, outbox, idempotency, delivery status ingestion, retry/dead-letter and redacted logs |
+| 4 | Human support handoff | Partial source implementation | Staff notifications, assignment filters/reassignment, full lifecycle UX and verification |
+| 5 | Conversation channel management | Partial source implementation | Cross-channel identity/linking, filters, channel adapters and verification |
+| 6 | Message templates and delivery logs | Partial source implementation | Template approval/versioning UI, outbound outbox worker, provider callbacks, idempotency/retries/dead-letter and verification |
 
 ## Architecture and safety requirements
 
@@ -78,11 +80,23 @@ Visitor messages and staff replies are persisted and the visitor widget polls fo
 6. Official WhatsApp Business Platform adapter/webhooks in mock mode first; live setup only after Meta account, approved templates, opt-in and owner approval.
 7. Consolidated tests, security review and staging pilot after implementation is ready.
 
+## Additional Phase 7 source implementation
+
+### Human handoff
+- Migration `0008_chat_handoff_workflow.sql` adds `not_requested/requested/claimed/resolved` state, assigned staff, reason and lifecycle timestamps.
+- Staff API supports handoff request, atomic claim (only one staff member can claim), and resolve (claim owner or clinic admin only). Actions are tenant-scoped and audited.
+- Clinic inbox displays handoff state and exposes Claim/Resolve/Request Handoff controls.
+
+### Templates and delivery ledger
+- Migration `0009_channel_templates_delivery_logs.sql` adds tenant-scoped email/WhatsApp/web templates and a redacted delivery ledger.
+- Clinic admin API supports template list/create/activate/deactivate. Receptionist/admin can view delivery ledger.
+- Template creation defaults to unapproved; no send API exists. The ledger remains empty until an approved provider/outbox worker is connected. This prevents accidental live outbound messages.
+
 ## Configuration needed for local/non-production use
 
 - `VITE_CLINIC_API_URL` — Clinic API Worker base URL.
 - `VITE_CLINIC_CHAT_SLUG` — active clinic slug; widget remains hidden if absent.
-- Apply migration `0007_public_chat_widget.sql` only to a disposable/local database during the later consolidated migration window. It has not been applied.
+- Apply migrations `0007_public_chat_widget.sql`, `0008_chat_handoff_workflow.sql` and `0009_channel_templates_delivery_logs.sql` only to a disposable/local database during the later consolidated migration window. None has been applied.
 - The API origin allowlist currently permits `https://bishora.com`, `https://www.bishora.com` and `http://localhost:5173`; any additional origin requires an explicit reviewed code/config change.
 
 ## Verification and operational restrictions
