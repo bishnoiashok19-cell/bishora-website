@@ -2,7 +2,7 @@ type AiEnv={OPENAI_API_KEY?:string;OPENAI_MODEL?:string;DB:D1Database};
 type ChatTurn={direction:string;body:string};
 const SAFE_FALLBACK="Aapka message clinic team ko mil gaya hai. Kripya staff ke reply ka intezar karein. Medical emergency mein chat ka intezar na karein.";
 export async function generateClinicChatReply(env:AiEnv,tenantId:string,sessionId:string,userText:string):Promise<{text:string;automated:boolean}>{
- const key=env.OPENAI_API_KEY?.trim();if(!key)return{text:SAFE_FALLBACK,automated:false};
+ const safetyBoundary=/(emergency|urgent|chest pain|breathless|difficulty breathing|bleeding|unconscious|suicid|fever|pain|symptom|medicine|medication|tablet|dose|diagnos|treatment|prescription|दर्द|बुखार|खून|सांस|दवा|गोली|इलाज|लक्षण|आपातकाल)/i.test(userText);\n if(safetyBoundary)return{text:"Is tarah ke medical sawal ka jawab AI nahi de sakta. Kripya clinic ke doctor ya staff se seedha sampark karein. Emergency mein chat ka intezar na karein aur turant local emergency care lein.",automated:false};\n const key=env.OPENAI_API_KEY?.trim();if(!key)return{text:SAFE_FALLBACK,automated:false};
  const clinic=await env.DB.prepare("SELECT name,timezone FROM tenants WHERE id=? AND status='active'").bind(tenantId).first<{name:string;timezone:string}>();
  if(!clinic)return{text:SAFE_FALLBACK,automated:false};
  const [doctors,services,history]=await Promise.all([
