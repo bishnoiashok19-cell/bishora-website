@@ -1,4 +1,5 @@
 import { handleCustomerWorkspace } from "./customer-workspace.js";
+import { handlePlatformAdmin } from "./platform-admin.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -158,6 +159,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       .bind(enquiryId, name, businessName || null, email, phone || null, agentSlug || null, budgetBand, requirements, new Date().toISOString()).run();
     return json({ accepted: true, enquiryId, message: "Your enquiry has been received. The BISHORA team can review it through its secured operations workflow." }, 201);
   }
+  const platformAdminResponse = await handlePlatformAdmin(request, env);
+  if (platformAdminResponse) return platformAdminResponse;
   const customerResponse = await handleCustomerWorkspace(request, env);
   if (customerResponse) return customerResponse;
   return fail("NOT_FOUND", "Route not found.", 404);
