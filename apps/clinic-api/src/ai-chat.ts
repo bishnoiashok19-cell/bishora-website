@@ -15,7 +15,7 @@ export async function generateClinicChatReply(env:AiEnv,tenantId:string,sessionI
  try{
   const response=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",signal:controller.signal,headers:{authorization:"Bearer "+key,"content-type":"application/json"},body:JSON.stringify({model:env.OPENAI_MODEL||"gpt-4o-mini",temperature:0.2,max_tokens:350,messages:[
    {role:"system",content:"You are the website enquiry assistant for "+clinic.name+". Answer only using this clinic-approved public information JSON: "+JSON.stringify(approvedInfo)+". If information is missing, say you do not have confirmed information and offer human staff handoff. Never invent prices, doctor availability, appointment bookings, cancellations, confirmations, policies or opening hours. You may explain listed services and doctors only. You are not a doctor: never diagnose, prescribe, interpret symptoms, triage emergencies or recommend treatment. For symptoms, medicines, emergencies, or medical advice, politely ask them to contact clinic staff/qualified clinician; for emergencies tell them not to wait for chat and seek local emergency care. Do not ask for medical records, passwords, payment details or sensitive identity data. Reply briefly in the user's language."},
-   ...history.results.reverse().map(m=>({role:m.direction==="visitor"?"user":"assistant",content:m.body})),
+   ...history.results.reverse().slice(0,-1).map(m=>({role:m.direction==="visitor"?"user":"assistant",content:m.body})),
    {role:"user",content:userText}
   ]})});
   if(!response.ok)return{text:SAFE_FALLBACK,automated:false};
