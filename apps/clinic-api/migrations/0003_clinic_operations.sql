@@ -1,3 +1,5 @@
+CREATE UNIQUE INDEX idx_appointments_tenant_id ON appointments(tenant_id, id);
+
 PRAGMA foreign_keys = ON;
 
 -- Clinic operational foundation. No patient clinical-note content is stored here.
