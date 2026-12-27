@@ -37,3 +37,9 @@ export async function hashProviderEventId(eventId: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(eventId));
   return toHex(digest);
 }
+
+export type DeliveryWebhookStatus = "delivered" | "read" | "failed" | "undeliverable";
+export function normalizeDeliveryStatus(value: unknown): DeliveryWebhookStatus | null {
+  if (value === "delivered" || value === "read" || value === "failed" || value === "undeliverable") return value;
+  return null;
+}
