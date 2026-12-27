@@ -82,6 +82,36 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
  const {staff}=context;
+ if(path==="/api/clinic/chat/conversations"&&method==="GET"){
+  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can access the chat inbox.",403);
+  const rows=await env.DB.prepare(`
+   SELECT s.id,s.status,s.created_at AS createdAt,s.last_message_at AS lastMessageAt,
+    (SELECT body FROM clinic_chat_messages m WHERE m.tenant_id=s.tenant_id AND m.session_id=s.id ORDER BY m.created_at DESC LIMIT 1) AS lastMessage
+   FROM clinic_chat_sessions s WHERE s.tenant_id=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
+   ORDER BY COALESCE(s.last_message_at,s.created_at) DESC LIMIT 100
+  `).bind(staff.tenantId).all();
+  return reply({conversations:rows.results});
+ }
+ const chatMessagesMatch=path.match(/^\/api\/clinic\/chat\/conversations\/([A-Za-z0-9_-]{1,100})\/messages$/);
+ if(chatMessagesMatch&&(method==="GET"||method==="POST")){
+  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can access the chat inbox.",403);
+  const sessionId=chatMessagesMatch[1];
+  const session=await env.DB.prepare("SELECT id,status FROM clinic_chat_sessions WHERE tenant_id=? AND id=? LIMIT 1").bind(staff.tenantId,sessionId).first<{id:string;status:string}>();
+  if(!session)return fail("CHAT_NOT_FOUND","Chat conversation was not found.",404);
+  if(method==="GET"){
+   const rows=await env.DB.prepare("SELECT id,direction,body,created_at AS createdAt FROM clinic_chat_messages WHERE tenant_id=? AND session_id=? ORDER BY created_at ASC LIMIT 200").bind(staff.tenantId,sessionId).all();
+   return reply({messages:rows.results,status:session.status});
+  }
+  const b=await body(req),message=clean(b?.message,2000);
+  if(!message)return fail("INVALID_MESSAGE","A message of up to 2,000 characters is required.",400);
+  const messageId=makeId("chatmsg");
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO clinic_chat_messages(id,tenant_id,session_id,direction,body) VALUES(?,?,?,'staff',?)").bind(messageId,staff.tenantId,sessionId,message),
+   env.DB.prepare("UPDATE clinic_chat_sessions SET status='waiting_for_human',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(staff.tenantId,sessionId),
+  ]);
+  await audit(env,staff,"chat.staff_reply","clinic_chat_session",sessionId);
+  return reply({sent:true,messageId,status:"saved"},201);
+ }
  if(path==="/api/clinic/staff/invitations"&&method==="POST"){
   if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can invite clinic staff.",403);
   const b=await body(req),email=clean(b?.email,180).toLowerCase(),role=clean(b?.role,20),doctorId=clean(b?.doctorId,100);
