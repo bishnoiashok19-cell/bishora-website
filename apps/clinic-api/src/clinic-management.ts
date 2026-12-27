@@ -82,10 +82,36 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
  const {staff}=context;
+ const handoffMatch=path.match(/^\/api\/clinic\/chat\/conversations\/([A-Za-z0-9_-]{1,100})\/(handoff|claim|resolve)$/);
+ if(handoffMatch&&method==="POST"){
+  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can manage handoff.",403);
+  const sessionId=handoffMatch[1],action=handoffMatch[2];
+  const session=await env.DB.prepare("SELECT id,handoff_status,assigned_staff_id AS assignedStaffId FROM clinic_chat_sessions WHERE tenant_id=? AND id=? AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(staff.tenantId,sessionId).first<{id:string;handoff_status:string;assignedStaffId:string|null}>();
+  if(!session)return fail("CHAT_NOT_FOUND","Active chat conversation was not found.",404);
+  if(action==="handoff"){
+   const b=await body(req),reason=clean(b?.reason,120)||"staff_requested";
+   if(session.handoff_status==="resolved")return fail("HANDOFF_RESOLVED","A resolved handoff cannot be reopened from this action.",409);
+   await env.DB.prepare("UPDATE clinic_chat_sessions SET handoff_status='requested',handoff_reason=?,status='waiting_for_human',assigned_staff_id=NULL,claimed_at=NULL,resolved_at=NULL WHERE tenant_id=? AND id=?").bind(reason,staff.tenantId,sessionId).run();
+   await audit(env,staff,"chat.handoff.requested","clinic_chat_session",sessionId);
+   return reply({handoffStatus:"requested"},200);
+  }
+  if(action==="claim"){
+   const result=await env.DB.prepare("UPDATE clinic_chat_sessions SET handoff_status='claimed',assigned_staff_id=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND handoff_status='requested' AND assigned_staff_id IS NULL").bind(staff.id,staff.tenantId,sessionId).run();
+   if(!result.meta.changes)return fail("HANDOFF_ALREADY_CLAIMED","This handoff is no longer available to claim.",409);
+   await audit(env,staff,"chat.handoff.claimed","clinic_chat_session",sessionId);
+   return reply({handoffStatus:"claimed",assignedStaffId:staff.id},200);
+  }
+  if(action==="resolve"){
+   const result=await env.DB.prepare("UPDATE clinic_chat_sessions SET handoff_status='resolved',resolved_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND handoff_status='claimed' AND (assigned_staff_id=? OR ?=1)").bind(staff.tenantId,sessionId,staff.id,admin(staff)?1:0).run();
+   if(!result.meta.changes)return fail("HANDOFF_NOT_CLAIMED","Claim the handoff first; only its owner or a clinic admin can resolve it.",409);
+   await audit(env,staff,"chat.handoff.resolved","clinic_chat_session",sessionId);
+   return reply({handoffStatus:"resolved"},200);
+  }
+ }
  if(path==="/api/clinic/chat/conversations"&&method==="GET"){
   if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can access the chat inbox.",403);
   const rows=await env.DB.prepare(`
-   SELECT s.id,s.status,s.created_at AS createdAt,s.last_message_at AS lastMessageAt,
+   SELECT s.id,s.status,s.handoff_status AS handoffStatus,s.assigned_staff_id AS assignedStaffId,s.handoff_reason AS handoffReason,s.created_at AS createdAt,s.last_message_at AS lastMessageAt,
     (SELECT body FROM clinic_chat_messages m WHERE m.tenant_id=s.tenant_id AND m.session_id=s.id ORDER BY m.created_at DESC LIMIT 1) AS lastMessage
    FROM clinic_chat_sessions s WHERE s.tenant_id=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
    ORDER BY COALESCE(s.last_message_at,s.created_at) DESC LIMIT 100
