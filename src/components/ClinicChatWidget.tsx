@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { MessageCircle, Send, X } from 'lucide-react';
 
 type ChatSession = { sessionId: string; token: string; clinicName: string; expiresAt: string };
@@ -16,6 +16,30 @@ export function ClinicChatWidget() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open || !session) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch(`${apiBase}/api/public/chat/sessions/${encodeURIComponent(session.sessionId)}/messages`, {
+          headers: { Authorization: `Bearer ${session.token}` },
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (active && Array.isArray(data.messages)) {
+          setLines(data.messages.map((item: { id: string; body: string; direction: string }) => ({
+            id: item.id, text: item.body, direction: item.direction === 'visitor' ? 'visitor' : 'system',
+          })));
+        }
+      } catch {
+        // Keep the last confirmed transcript visible during temporary network loss.
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [open, session]);
 
   if (!apiBase || !clinicSlug) return null;
 
@@ -66,7 +90,7 @@ export function ClinicChatWidget() {
             {lines.map((line) => (
               <div key={line.id} className={line.direction === 'visitor' ? 'ml-8 rounded-xl bg-brand-50 px-3 py-2 text-sm text-ink-900' : 'mr-5 rounded-xl bg-ink-50 px-3 py-2 text-sm text-ink-700'}>{line.text}</div>
             ))}
-            <p className="text-xs leading-5 text-ink-500">Abhi automated AI reply aur live staff handoff enabled nahi hain. Message secure queue mein save hoga; urgent medical help ke liye is chat ka intezar na karein.</p>
+            <p className="text-xs leading-5 text-ink-500">AI auto-reply abhi enabled nahi hai. Clinic staff online hone par yahin reply de sakte hain. Medical emergency mein is chat ka intezar na karein.</p>
           </div>
           <form onSubmit={send} className="border-t border-ink-100 p-3">
             <label htmlFor="clinic-chat-message" className="sr-only">Your message</label>
@@ -75,7 +99,7 @@ export function ClinicChatWidget() {
               <button type="submit" disabled={!message.trim() || busy} aria-label="Send message" className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white disabled:cursor-not-allowed disabled:opacity-50"><Send className="size-4" /></button>
             </div>
             {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
-            <p className="mt-2 text-[10px] text-ink-400">Maximum 2,000 characters · Session expires after 24 hours</p>
+            <p className="mt-2 text-[10px] text-ink-400">Maximum 2,000 characters · 24-hour session. Medical records ya emergency details share na karein.</p>
           </form>
         </section>
       )}
