@@ -93,9 +93,37 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   await audit(env,staff,"staff.invited","clinic_staff_invitation",inviteId);
   return reply({created:true,invitationToken:token,expiresInDays:7,delivery:"manual_until_email_provider_is_configured"},201);
  }
- const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules(?:\/(?:generate|exceptions))?|appointments|patients(?:\/records(?:\/[a-f0-9_-]+)?)?)$/);
+ const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules(?:\/(?:generate|exceptions))?|appointments|patients(?:\/records(?:\/[a-f0-9_-]+)?)?|knowledge(?:\/search|\/[a-f0-9_-]+)?)$/);
  if(!clinicMatch)return fail("NOT_FOUND","Clinic route not found.",404);
  const resource=clinicMatch[1];
+ if(resource==="knowledge"&&method==="POST"&&path==="/api/clinic/knowledge"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can manage clinic knowledge.",403);
+  const b=await body(req),title=clean(b?.title,160),source=clean(b?.source,240)||"clinic_admin",content=typeof b?.content==="string"?b.content.replace(/\r\n/g,"\n").trim():"";
+  if(title.length<2||content.length<20||content.length>50000)return fail("VALIDATION_ERROR","Provide a title and 20–50,000 characters of approved clinic information.",400);
+  const id=makeId("ckb"),normalized=content.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,"");
+  const chunks:string[]=[];for(let start=0;start<normalized.length;){let end=Math.min(start+1800,normalized.length);if(end<normalized.length){const boundary=normalized.lastIndexOf("\n",end);if(boundary>start+900)end=boundary+1;}const part=normalized.slice(start,end).trim();if(part)chunks.push(part);if(end>=normalized.length)break;start=Math.max(start+1,end-160);}
+  if(chunks.length>40)return fail("DOCUMENT_TOO_LARGE","Document creates too many chunks; split it into smaller clinic documents.",413);
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO clinic_knowledge_documents(id,tenant_id,title,source,content,created_by_staff_id) VALUES(?,?,?,?,?,?)").bind(id,staff.tenantId,title,source,normalized,staff.id),
+   ...chunks.map((chunk,index)=>env.DB.prepare("INSERT INTO clinic_knowledge_chunks(id,tenant_id,document_id,chunk_index,chunk_text) VALUES(?,?,?,?,?)").bind(makeId("ckc"),staff.tenantId,id,index,chunk))
+  ]);
+  await audit(env,staff,"clinic.knowledge.created","clinic_knowledge_document",id);return reply({created:true,documentId:id,chunks:chunks.length},201);
+ }
+ if(resource==="knowledge"&&method==="GET"&&path==="/api/clinic/knowledge"){
+  const rows=await env.DB.prepare("SELECT id,title,source,created_at AS createdAt FROM clinic_knowledge_documents WHERE tenant_id=? AND status='active' ORDER BY created_at DESC LIMIT 100").bind(staff.tenantId).all();return reply({documents:rows.results});
+ }
+ if(resource==="knowledge"&&method==="GET"&&path==="/api/clinic/knowledge/search"){
+  const query=clean(url.searchParams.get("q"),300);if(query.length<2)return fail("QUERY_REQUIRED","Provide at least two search characters.",400);
+  const rows=await env.DB.prepare("SELECT c.document_id AS documentId,d.title,c.chunk_text AS text,c.chunk_index AS chunkIndex FROM clinic_knowledge_chunks c JOIN clinic_knowledge_documents d ON d.tenant_id=c.tenant_id AND d.id=c.document_id WHERE c.tenant_id=? AND d.status='active' AND c.chunk_text LIKE ? ORDER BY d.created_at DESC,c.chunk_index LIMIT 8").bind(staff.tenantId,"%"+query+"%").all();return reply({chunks:rows.results,mode:"lexical"});
+ }
+ const knowledgeMatch=path.match(/^\/api\/clinic\/knowledge\/([a-z0-9_-]+)$/);
+ if(resource==="knowledge"&&knowledgeMatch&&method==="DELETE"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can delete clinic knowledge.",403);
+  const id=knowledgeMatch[1],row=await env.DB.prepare("SELECT id FROM clinic_knowledge_documents WHERE tenant_id=? AND id=? AND status='active'").bind(staff.tenantId,id).first();if(!row)return fail("NOT_FOUND","Knowledge document not found.",404);
+  await env.DB.batch([env.DB.prepare("UPDATE clinic_knowledge_documents SET status='deleted',deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(staff.tenantId,id),env.DB.prepare("DELETE FROM clinic_knowledge_chunks WHERE tenant_id=? AND document_id=?").bind(staff.tenantId,id)]);
+  await audit(env,staff,"clinic.knowledge.deleted","clinic_knowledge_document",id);return reply({deleted:true,documentId:id});
+ }
+
  if(resource==="profile"&&method==="GET"){
   const profile=await env.DB.prepare("SELECT t.id AS tenantId,t.slug,t.name,t.timezone,p.legal_name AS legalName,p.address,p.contact_email AS contactEmail,p.contact_phone AS contactPhone,p.public_description AS description,p.booking_enabled AS bookingEnabled FROM tenants t LEFT JOIN clinic_profiles p ON p.tenant_id=t.id WHERE t.id=?").bind(staff.tenantId).first();
   return reply({profile});
