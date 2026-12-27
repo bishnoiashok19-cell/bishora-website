@@ -114,7 +114,7 @@ const ROLE_PERMISSIONS: Readonly<Record<TenantRole, readonly ClinicPermission[]>
     "appointments:read:assigned", "appointments:write:assigned",
   ],
   receptionist: [
-    "clinic:read", "doctors:read", "doctors:write", "services:read",
+    "clinic:read", "doctors:read", "services:read",
     "appointments:read:any", "appointments:write:any",
   ],
   business_owner: ["clinic:read", "clinic:write", "services:read", "services:write"],
