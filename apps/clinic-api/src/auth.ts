@@ -1,4 +1,3 @@
-import type { D1Database } from "@cloudflare/workers-types";
 import type { AuthenticatedPrincipal } from "../../agent-runtime/src/identity.js";
 import { AuthenticationError } from "../../agent-runtime/src/identity.js";
 import { readSessionCookie, validateSession } from "../../agent-runtime/src/session.js";
