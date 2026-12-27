@@ -1,4 +1,5 @@
 import { handleClinicManagement } from "./clinic-management";
+import { handlePublicChat } from "./public-chat";
 
 interface Env {
   DB: D1Database;
@@ -73,6 +74,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }
+  const publicChatResponse = await handlePublicChat(request, env);
+  if (publicChatResponse) return publicChatResponse;
+
   const clinicManagementResponse = await handleClinicManagement(request, env);
   if (clinicManagementResponse) return clinicManagementResponse;
 
