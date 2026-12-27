@@ -31,7 +31,7 @@ The audit is based on the current branch source files. “Existing foundation”
 | 6 | Doctor availability और schedules | Authenticated recurring rules, dated leave/blocked exceptions and timezone-aware future slot generation (max 32 days) are in source. | Implemented in source; verification pending |
 | 7 | Services और fees management | Admin can create/update services and fees; staff can view. | Implemented in source; verification pending |
 | 8 | Appointment cancellation/rescheduling | Authorized cancellation and completion/no-show status changes; safe atomic rescheduling is still not complete. | Partial |
-| 9 | Patient records और access permissions | Tenant-scoped patient lookup; doctors restricted to their own patient appointments. Patient document lifecycle absent. | Partial |
+| 9 | Patient records और access permissions | Tenant/doctor-scoped lookup, private R2 upload/list/download for PDF/JPEG/PNG with signature/size checks and audit. Malware scan, retention/deletion and security review remain. | Partial |
 | 10 | Appointment notifications | Explicit SMS consent flag plus booking/cancellation events queued to outbox; no sender/worker/provider. | Partial |
 | 11 | Clinic knowledge base | Existing customer workspace upload foundation is separate; no clinic KB pipeline or retrieval. | Not implemented |
 | 12 | AI appointment assistant | Agent Runtime exists but no clinic-specific model/tools/conversation/handoff integration. | Not implemented |
@@ -85,7 +85,7 @@ Committed source changes on `feat/bishora-agent-app`:
 - `apps/clinic-api/src/clinic-management.ts`: Firebase ID-token signature/issuer/audience/expiry/verified-email validation; clinic onboarding; clinic session; tenant-scoped active staff identity; role checks; clinic profile; doctor directory; services/fees; recurring schedule rules; appointment listing and status actions; restricted patient lookup; staff invitations and verified one-time-token acceptance; audit events.
 - `apps/clinic-api/src/index.ts`: mounts clinic management routes, allows PATCH and the tenant header, and blocks public appointment creation when online booking is disabled.
 - `apps/clinic-api/migrations/0003_clinic_operations.sql`: clinic operational tables and audit/history foundations.
-- `apps/clinic-api/migrations/0004_clinic_staff_invitations.sql`: expiring hashed staff invitation records.\n- `apps/clinic-api/migrations/0005_appointment_notification_outbox.sql`: explicit SMS consent and pending booking/cancellation notification events.\n- `apps/clinic-api/src/clinic-management.ts`: timezone-aware slot generation, date exceptions and verified staff invitations.
+- `apps/clinic-api/migrations/0004_clinic_staff_invitations.sql`: expiring hashed staff invitation records.\n- `apps/clinic-api/migrations/0005_appointment_notification_outbox.sql`: explicit SMS consent and pending booking/cancellation notification events.\n- Private patient-record upload/list/download API and Clinic Workspace controls are now in source; `PATIENT_RECORDS` R2 bucket binding is configured as a placeholder.\n- `apps/clinic-api/src/clinic-management.ts`: timezone-aware slot generation, date exceptions and verified staff invitations.
 - `src/pages/ClinicWorkspace.tsx`: first clinic operations UI with onboarding, clinic admin controls, doctor/receptionist role-aware views, services/fees, schedules, appointments, patient lookup and staff invitations.
 - `src/App.tsx`: adds `/clinic-workspace`.
 - `apps/clinic-api/README.md`: API, environment configuration, limitations and safety notes.
