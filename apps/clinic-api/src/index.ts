@@ -1,6 +1,9 @@
+import { handleClinicManagement } from "./clinic-management";
+
 interface Env {
   DB: D1Database;
   APP_ENV: string;
+  FIREBASE_PROJECT_ID?: string;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -70,6 +73,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }
+  const clinicManagementResponse = await handleClinicManagement(request, env);
+  if (clinicManagementResponse) return clinicManagementResponse;
+
   if (path === "/health") {
     if (request.method !== "GET") return error("Method not allowed.", 405, "METHOD_NOT_ALLOWED");
     return json({ ok: true, service: "bishora-clinic-api", environment: env.APP_ENV || "unknown" });
