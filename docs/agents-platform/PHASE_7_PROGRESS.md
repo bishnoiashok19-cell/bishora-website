@@ -1,6 +1,6 @@
 # Phase 7 — Communication Channels Progress
 
-Status: IN PROGRESS — website chat widget source and anonymous clinic chat API foundation added. No live AI response, staff inbox, email sender or WhatsApp provider is connected. No checklist item is complete end-to-end.
+Status: IN PROGRESS — website widget, anonymous chat API, staff inbox/replies, handoff lifecycle and template/delivery-ledger foundations are implemented in source. No AI response, live email sender or WhatsApp provider is connected. No checklist item is complete end-to-end.
 
 ## Canonical Phase 7 checklist
 
