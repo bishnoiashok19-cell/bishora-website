@@ -72,7 +72,7 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
       env.DB.prepare("SELECT COUNT(*) AS total FROM platform_agent_catalog WHERE visibility='published'").first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM platform_subscriptions WHERE status IN ('trialing','active')").first(),
       env.DB.prepare("SELECT COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,COALESCE(SUM(output_tokens),0) AS outputTokens,COALESCE(SUM(cost_minor),0) AS recordedCostMinor,MIN(currency) AS currency FROM customer_usage_ledger WHERE occurred_at>=?").bind(new Date(Date.now()-30*86400000).toISOString()).first(),
-      env.DB.prepare("SELECT COUNT(*) AS total FROM platform_operational_events WHERE severity IN ('error','critical') AND created_at>=?").bind(new Date(Date.now()-30*86400000).toISOString()).first().catch(() => ({ total: null })),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM platform_operational_events WHERE severity IN ('error','critical') undefined").bind(new Date(Date.now()-30*86400000).toISOString()).first().catch(() => ({ total: null })),
     ]);
     return response({ tenants, publishedAgents: activeAgents, activeSubscriptions: subscriptions, last30DaysUsage: usage, last30DaysErrors: errors, note: "Counts are based on recorded data; missing operational telemetry is not inferred." });
   }
@@ -119,6 +119,43 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
     const denied = requirePermission("logs:read"); if (denied) return denied;
     const rows = await env.DB.prepare("SELECT e.id,e.action,e.resource_type AS resourceType,e.resource_id AS resourceId,e.reason,e.correlation_id AS correlationId,e.created_at AS createdAt,a.email AS actorEmail,a.role AS actorRole FROM platform_audit_events e JOIN platform_admins a ON a.id=e.actor_admin_id ORDER BY e.created_at DESC LIMIT 100").all();
     return response({ events: rows.results });
+  }
+  if (url.pathname === "/api/platform/admin/support" && request.method === "POST") {
+    const denied = requirePermission("support:manage"); if (denied) return denied;
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const tenantId = typeof body?.tenantId === "string" ? body.tenantId.trim() : "";
+    const subject = typeof body?.subject === "string" ? body.subject.trim().slice(0,180) : "";
+    const category = typeof body?.category === "string" ? body.category.trim().slice(0,60) : "general";
+    const priority = typeof body?.priority === "string" ? body.priority : "normal";
+    if (!subject || subject.length < 4 || !["low","normal","high","urgent"].includes(priority)) return error("VALIDATION_ERROR","A subject and valid priority are required.",400);
+    if (tenantId && !await env.DB.prepare("SELECT id FROM customer_tenants WHERE id=?").bind(tenantId).first()) return error("TENANT_NOT_FOUND","Customer tenant was not found.",404);
+    const ticketId = makeId("tkt");
+    await env.DB.prepare("INSERT INTO platform_support_tickets(id,tenant_id,subject,category,priority,created_by_admin_id) VALUES(?,?,?,?,?,?)").bind(ticketId,tenantId||null,subject,category||"general",priority,admin.id).run();
+    await recordAudit(env,admin,"support.ticket.created","support_ticket",ticketId,"Support ticket created",request);
+    return response({ created:true, ticketId },201);
+  }
+  const ticketMatch = url.pathname.match(/^\/api\/platform\/admin\/support\/([A-Za-z0-9_-]+)$/);
+  if (ticketMatch && request.method === "PATCH") {
+    const denied = requirePermission("support:manage"); if (denied) return denied;
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const status = typeof body?.status === "string" ? body.status : "";
+    const priority = typeof body?.priority === "string" ? body.priority : "";
+    const assignedAdminId = typeof body?.assignedAdminId === "string" ? body.assignedAdminId : null;
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if ((!status || !["open","in_progress","waiting_customer","resolved","closed"].includes(status)) &&
+        (!priority || !["low","normal","high","urgent"].includes(priority)) && assignedAdminId === null) {
+      return error("VALIDATION_ERROR","Provide a valid status, priority or assigned admin.",400);
+    }
+    if (reason.length < 5) return error("REASON_REQUIRED","A reason of at least 5 characters is required.",400);
+    const current = await env.DB.prepare("SELECT id,status,priority,assigned_admin_id AS assignedAdminId FROM platform_support_tickets WHERE id=?").bind(ticketMatch[1]).first<{id:string;status:string;priority:string;assignedAdminId:string|null}>();
+    if (!current) return error("TICKET_NOT_FOUND","Support ticket was not found.",404);
+    const nextStatus = status || current.status, nextPriority = priority || current.priority;
+    const nextAssignee = assignedAdminId === null ? current.assignedAdminId : assignedAdminId;
+    if (nextAssignee && !await env.DB.prepare("SELECT id FROM platform_admins WHERE id=? AND status='active'").bind(nextAssignee).first()) return error("ADMIN_NOT_FOUND","Assigned platform admin is not active.",404);
+    await env.DB.prepare("UPDATE platform_support_tickets SET status=?,priority=?,assigned_admin_id=?,updated_at=? WHERE id=?")
+      .bind(nextStatus,nextPriority,nextAssignee,new Date().toISOString(),ticketMatch[1]).run();
+    await recordAudit(env,admin,"support.ticket.updated","support_ticket",ticketMatch[1],reason,request);
+    return response({ updated:true, ticketId:ticketMatch[1], status:nextStatus, priority:nextPriority, assignedAdminId:nextAssignee });
   }
   if (url.pathname === "/api/platform/admin/support" && request.method === "GET") {
     const denied = requirePermission("support:manage"); if (denied) return denied;
