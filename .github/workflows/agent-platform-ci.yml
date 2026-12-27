@@ -1,4 +1,5 @@
 name: BISHORA Agent Platform CI
+# Runs only on the isolated development branch; no deploy or main-branch write steps.
 
 on:
   push:
