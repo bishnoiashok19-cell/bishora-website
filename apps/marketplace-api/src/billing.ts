@@ -1,0 +1,96 @@
+interface BillingEnv { DB: D1Database; FIREBASE_PROJECT_ID?: string }
+type BillingClaims = { aud:string; iss:string; sub:string; email:string; email_verified?:boolean; exp:number; iat:number; auth_time:number };
+type BillingPrincipal = { userId:string; tenantId:string; role:string };
+type PlanRow = { id:string; name:string; currency:string; amount_minor:number; billing_interval:string; entitlements_json:string; active:number };
+let signingKeys: {keys:JsonWebKey[];until:number}|null=null;
+const json = (data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+const error = (code:string,message:string,status:number)=>json({error:{code,message}},status);
+const makeId=(prefix:string)=>prefix+"_"+crypto.randomUUID().replace(/-/g,"");
+function decode(value:string){const s=value.replace(/-/g,"+").replace(/_/g,"/");const b=atob(s+"=".repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0))}
+async function verifiedClaims(req:Request,env:BillingEnv):Promise<BillingClaims|null>{
+ const token=req.headers.get("Authorization")?.match(/^Bearer\s+([\w.-]+)$/i)?.[1],project=env.FIREBASE_PROJECT_ID?.trim();if(!token||!project)return null;
+ const parts=token.split(".");if(parts.length!==3)return null;
+ try{
+  const h=JSON.parse(new TextDecoder().decode(decode(parts[0]))) as {alg?:string;kid?:string};
+  const c=JSON.parse(new TextDecoder().decode(decode(parts[1]))) as BillingClaims,now=Math.floor(Date.now()/1000);
+  if(h.alg!=="RS256"||!h.kid||c.aud!==project||c.iss!==`https://securetoken.google.com/${project}`||!c.sub||!c.email||c.email_verified!==true||c.exp<=now||c.iat>now+60||c.auth_time>now+60)return null;
+  if(!signingKeys||signingKeys.until<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return null;signingKeys={keys:(await r.json() as {keys:JsonWebKey[]}).keys,until:Date.now()+3600000}}
+  const key=signingKeys.keys.find(k=>(k as JsonWebKey&{kid?:string}).kid===h.kid);if(!key)return null;
+  const pk=await crypto.subtle.importKey("jwk",key,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+  return await crypto.subtle.verify("RSASSA-PKCS1-v1_5",pk,decode(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]))?c:null;
+ }catch{return null}
+}
+async function principal(req:Request,env:BillingEnv):Promise<BillingPrincipal|null>{
+ const c=await verifiedClaims(req,env);if(!c)return null;
+ const u=await env.DB.prepare("SELECT id FROM customer_users WHERE firebase_uid=?").bind(c.sub).first<{id:string}>();if(!u)return null;
+ const tenantId=new URL(req.url).searchParams.get("tenantId")||req.headers.get("X-Bishora-Tenant")||"";
+ if(!tenantId)return null;
+ const m=await env.DB.prepare("SELECT m.id,m.tenant_id AS tenantId,m.role FROM customer_memberships m JOIN customer_tenants t ON t.id=m.tenant_id WHERE m.user_id=? AND m.tenant_id=? AND m.status='active' AND t.status='active'").bind(u.id,tenantId).first<{id:string;tenantId:string;role:string}>();
+ return m?{userId:u.id,tenantId:m.tenantId,role:m.role}:null;
+}
+const canManage=(p:BillingPrincipal)=>["business_owner","workspace_admin"].includes(p.role);
+async function audit(env:BillingEnv,p:BillingPrincipal,action:string,resource:string){await env.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId("aud"),p.tenantId,p.userId,action,"billing",resource).run()}
+function plan(row:PlanRow){let entitlements:Record<string,unknown>={};try{entitlements=JSON.parse(row.entitlements_json)}catch{}return{id:row.id,name:row.name,currency:row.currency,amountMinor:row.amount_minor,billingInterval:row.billing_interval,entitlements}}
+function addPeriod(date:Date,interval:string){const d=new Date(date);if(interval==="yearly")d.setUTCFullYear(d.getUTCFullYear()+1);else d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString()}
+export async function handleBilling(req:Request,env:BillingEnv):Promise<Response|null>{
+ const u=new URL(req.url),path=u.pathname;if(!path.startsWith("/api/customer/billing/"))return null;
+ const p=await principal(req,env);if(!p)return error("BILLING_AUTH_REQUIRED","Verified sign-in and an active workspace are required.",401);
+ if(path==="/api/customer/billing/plans"&&req.method==="GET"){
+  const rows=await env.DB.prepare("SELECT id,name,currency,amount_minor,billing_interval,entitlements_json,active FROM platform_plans WHERE active=1 ORDER BY amount_minor ASC,name ASC").all<PlanRow>();
+  return json({plans:rows.results.map(plan)});
+ }
+ if(path==="/api/customer/billing/overview"&&req.method==="GET"){
+  const [sub,inv,pay,changes]=await Promise.all([
+   env.DB.prepare("SELECT s.id,s.status,s.starts_at AS startsAt,s.ends_at AS endsAt,s.trial_ends_at AS trialEndsAt,s.current_period_start AS periodStart,s.current_period_end AS periodEnd,s.cancel_at_period_end AS cancelAtPeriodEnd,s.provider,p.name AS planName,p.amount_minor AS amountMinor,p.currency,p.billing_interval AS billingInterval,p.entitlements_json AS entitlementsJson FROM platform_subscriptions s JOIN platform_plans p ON p.id=s.plan_id WHERE s.tenant_id=? ORDER BY s.created_at DESC LIMIT 1").bind(p.tenantId).first<Record<string,unknown>>(),
+   env.DB.prepare("SELECT id,invoice_number AS invoiceNumber,status,currency,total_minor AS totalMinor,issued_at AS issuedAt,due_at AS dueAt,paid_at AS paidAt,created_at AS createdAt FROM billing_invoices WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20").bind(p.tenantId).all(),
+   env.DB.prepare("SELECT id,provider,amount_minor AS amountMinor,currency,status,failure_code AS failureCode,failure_message_safe AS failureMessage,created_at AS createdAt FROM billing_payment_attempts WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20").bind(p.tenantId).all(),
+   env.DB.prepare("SELECT id,change_type AS changeType,status,effective_at AS effectiveAt,created_at AS createdAt FROM billing_plan_change_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 10").bind(p.tenantId).all()
+  ]);
+  let entitlements:Record<string,unknown>={};try{entitlements=JSON.parse(String(sub?.entitlementsJson||"{}"))}catch{}
+  return json({subscription:sub?{...sub,entitlements}:null,invoices:inv.results,payments:pay.results,planChanges:changes.results,paymentGateway:{configured:false,provider:null},note:"No payment gateway is configured. Amounts and records shown here are persisted billing records only."});
+ }
+ if(path==="/api/customer/billing/trial"&&req.method==="POST"){
+  if(!canManage(p))return error("FORBIDDEN","Only the business owner or workspace admin can start a trial.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null,planId=typeof body?.planId==="string"?body.planId:"plan_free_inr";
+  const selected=await env.DB.prepare("SELECT id,name,currency,amount_minor,billing_interval,entitlements_json,active FROM platform_plans WHERE id=? AND active=1").bind(planId).first<PlanRow>();
+  if(!selected)return error("PLAN_NOT_FOUND","Choose an active plan.",404);
+  const existing=await env.DB.prepare("SELECT id,status FROM platform_subscriptions WHERE tenant_id=? AND status IN ('trialing','active','past_due','paused') LIMIT 1").bind(p.tenantId).first<{id:string;status:string}>();
+  if(existing)return error("SUBSCRIPTION_EXISTS","This workspace already has a current subscription.",409);
+  const prior=await env.DB.prepare("SELECT id FROM platform_subscriptions WHERE tenant_id=? AND trial_ends_at IS NOT NULL LIMIT 1").bind(p.tenantId).first();
+  if(prior)return error("TRIAL_ALREADY_USED","A trial has already been used by this workspace.",409);
+  let days=14;try{const e=JSON.parse(selected.entitlements_json) as Record<string,unknown>;if(Number.isInteger(e.trialDays))days=Math.min(Math.max(Number(e.trialDays),1),30)}catch{}
+  const now=new Date(),start=now.toISOString(),end=new Date(now.getTime()+days*86400000).toISOString(),sid=makeId("sub");
+  await env.DB.prepare("INSERT INTO platform_subscriptions(id,tenant_id,plan_id,status,starts_at,ends_at,trial_ends_at,current_period_start,current_period_end,provider,created_by,updated_by) VALUES(?,?,?,'trialing',?,?,?,?,?,'none',?,?)").bind(sid,p.tenantId,selected.id,start,end,end,start,end,p.userId,p.userId).run();
+  await audit(env,p,"billing.trial.started",sid);return json({started:true,subscriptionId:sid,status:"trialing",trialEndsAt:end,plan:plan(selected)},201);
+ }
+ if(path==="/api/customer/billing/checkout"&&req.method==="POST"){
+  if(!canManage(p))return error("FORBIDDEN","Only the business owner or workspace admin can start checkout.",403);
+  return error("PAYMENT_GATEWAY_NOT_CONFIGURED","Checkout is not available yet. Configure and approve a payment provider before accepting payments.",503);
+ }
+ if(path==="/api/customer/billing/change-plan"&&req.method==="POST"){
+  if(!canManage(p))return error("FORBIDDEN","Only the business owner or workspace admin can request a plan change.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null,planId=typeof body?.planId==="string"?body.planId:"";
+  const sub=await env.DB.prepare("SELECT id,plan_id AS planId,current_period_end AS periodEnd,status FROM platform_subscriptions WHERE tenant_id=? AND status IN ('trialing','active','past_due') ORDER BY created_at DESC LIMIT 1").bind(p.tenantId).first<{id:string;planId:string;periodEnd:string|null;status:string}>();
+  if(!sub)return error("SUBSCRIPTION_REQUIRED","Start a trial or activate a subscription before changing plans.",409);
+  const target=await env.DB.prepare("SELECT id,name,currency,amount_minor,billing_interval,entitlements_json,active FROM platform_plans WHERE id=? AND active=1").bind(planId).first<PlanRow>();
+  if(!target)return error("PLAN_NOT_FOUND","Choose an active plan.",404);if(target.id===sub.planId)return error("SAME_PLAN","This plan is already active.",409);
+  const current=await env.DB.prepare("SELECT amount_minor FROM platform_plans WHERE id=?").bind(sub.planId).first<{amount_minor:number}>();
+  const type=target.amount_minor>Number(current?.amount_minor||0)?"upgrade":"downgrade";
+  const effective=type==="upgrade"?new Date().toISOString():(sub.periodEnd||new Date().toISOString());
+  const changeId=makeId("chg");
+  await env.DB.prepare("INSERT INTO billing_plan_change_requests(id,tenant_id,subscription_id,from_plan_id,to_plan_id,change_type,effective_at,status,requested_by) VALUES(?,?,?,?,?,?,?,'requested',?)").bind(changeId,p.tenantId,sub.id,sub.planId,target.id,type,effective,p.userId).run();
+  if(type==="downgrade")await env.DB.prepare("UPDATE platform_subscriptions SET next_plan_id=?,cancel_at_period_end=0,updated_at=? WHERE id=?").bind(target.id,new Date().toISOString(),sub.id).run();
+  await audit(env,p,"billing.plan_change.requested",changeId);
+  return json({requested:true,changeId,changeType:type,effectiveAt:effective,requiresPayment:type==="upgrade",note:type==="upgrade"?"Upgrade is pending payment-provider setup and confirmation; current plan remains active.":"Downgrade is recorded for the current period end; no plan change is applied automatically yet."},201);
+ }
+ if(path==="/api/customer/billing/cancel"&&req.method==="POST"){
+  if(!canManage(p))return error("FORBIDDEN","Only the business owner or workspace admin can change subscription cancellation.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null,cancel=body?.cancelAtPeriodEnd;
+  if(typeof cancel!=="boolean")return error("VALIDATION_ERROR","cancelAtPeriodEnd must be true or false.",400);
+  const sub=await env.DB.prepare("SELECT id FROM platform_subscriptions WHERE tenant_id=? AND status IN ('trialing','active','past_due') ORDER BY created_at DESC LIMIT 1").bind(p.tenantId).first<{id:string}>();
+  if(!sub)return error("SUBSCRIPTION_REQUIRED","No current subscription was found.",409);
+  await env.DB.prepare("UPDATE platform_subscriptions SET cancel_at_period_end=?,updated_at=? WHERE id=?").bind(cancel?1:0,new Date().toISOString(),sub.id).run();
+  await audit(env,p,cancel?"billing.cancel_scheduled":"billing.cancel_revoked",sub.id);return json({updated:true,cancelAtPeriodEnd:cancel,note:"Cancellation is recorded; access is not changed until a verified billing lifecycle event is processed."});
+ }
+ return error("NOT_FOUND","Billing route not found.",404);
+}
