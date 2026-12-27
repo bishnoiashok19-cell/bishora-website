@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Container } from '../components/ui/Container';
 import { Button } from '../components/ui/Button';
 import { useSeo } from '../lib/seo';
+import { ClinicChatWidget } from '../components/ClinicChatWidget';
 
 const modules = [
   { icon: MessageCircle, title: 'AI Receptionist', text: 'Respond to common clinic questions using information approved by the clinic.' },
@@ -45,6 +46,7 @@ export default function ClinicAgent() {
           <div className="mt-10 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950"><strong>Clinical safety:</strong> This assistant is not a doctor. It will not diagnose, prescribe or replace clinical judgement. Uncertain or urgent requests must be directed to qualified clinic staff or appropriate urgent care.</div>
         </Container>
       </section>
+      <ClinicChatWidget />
     </div>
   );
 }
