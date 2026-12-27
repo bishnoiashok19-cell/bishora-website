@@ -95,10 +95,9 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
     const description = typeof body?.description === "string" ? body.description.trim().slice(0,500) : "";
     const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || displayName.length < 2 || !vertical || reason.length < 5) return error("VALIDATION_ERROR","Valid slug, display name, vertical and audit reason are required.",400);
-    await env.DB.prepare("INSERT INTO platform_agent_catalog(slug,display_name,vertical,description,visibility,updated_by) VALUES(?,?,?,?, 'draft', ?)")
+    const created = await env.DB.prepare("INSERT INTO platform_agent_catalog(slug,display_name,vertical,description,visibility,updated_by) VALUES(?,?,?,?, 'draft', ?)")
       .bind(slug,displayName,vertical,description,admin.id).run().catch(() => null);
-    const created = await env.DB.prepare("SELECT slug FROM platform_agent_catalog WHERE slug=?").bind(slug).first();
-    if (!created) return error("AGENT_CREATE_FAILED","Could not create agent catalog entry; slug may already exist.",409);
+    if (!created?.success || !created.meta.changes) return error("AGENT_CREATE_FAILED","Could not create agent catalog entry; slug may already exist.",409);
     await recordAudit(env,admin,"agent.created","agent",slug,reason,request);
     return response({ created:true,slug,visibility:"draft" },201);
   }
