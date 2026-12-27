@@ -151,3 +151,38 @@ export class D1TenantUsageBudgetRepository {
     return row ? Object.freeze({ tenantId: row.tenant_id, monthlyLimitMicros: row.monthly_limit_micros, hardLimit: row.hard_limit === 1, updatedAt: row.updated_at }) : null;
   }
 }
+
+export interface HandoffQueueItem extends HandoffRequest {
+  readonly assignedTo: string | null;
+  readonly priority: "low" | "normal" | "high" | "urgent";
+  readonly updatedAt: string;
+}
+export class D1HandoffQueueRepository {
+  constructor(private readonly db: D1Database) {}
+  async listQueue(tenantId: string, statuses: readonly HandoffStatus[] = ["open","accepted"], limit = 50): Promise<readonly HandoffQueueItem[]> {
+    if (!tenantId.trim()) throw new Error("Tenant scope is required.");
+    const safeStatuses = statuses.filter((status) => ["open","accepted","resolved","cancelled"].includes(status));
+    if (!safeStatuses.length) return [];
+    const placeholders = safeStatuses.map(() => "?").join(",");
+    const rows = await this.db.prepare(
+      `SELECT id,tenant_id,agent_id,conversation_id,reason,status,created_at,updated_at,assigned_to,priority
+       FROM agent_handoffs WHERE tenant_id=? AND status IN (${placeholders})
+       ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,created_at ASC LIMIT ?`,
+    ).bind(tenantId,...safeStatuses,Math.min(Math.max(limit,1),100)).all<{
+      id:string; tenant_id:string; agent_id:string; conversation_id:string; reason:string;
+      status:HandoffStatus; created_at:string; updated_at:string; assigned_to:string|null;
+      priority:"low"|"normal"|"high"|"urgent";
+    }>();
+    return Object.freeze(rows.results.map((row) => Object.freeze({
+      id:row.id,tenantId:row.tenant_id,agentId:row.agent_id,conversationId:row.conversation_id,
+      reason:row.reason,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,
+      assignedTo:row.assigned_to,priority:row.priority,
+    })));
+  }
+  async assign(tenantId: string, handoffId: string, staffUserId: string, priority: "low"|"normal"|"high"|"urgent" = "normal"): Promise<boolean> {
+    if (!tenantId.trim() || !handoffId.trim() || !staffUserId.trim()) throw new Error("Tenant, handoff and staff user are required.");
+    const result = await this.db.prepare("UPDATE agent_handoffs SET assigned_to=?,priority=?,updated_at=? WHERE tenant_id=? AND id=? AND status IN ('open','accepted')")
+      .bind(staffUserId,priority,new Date().toISOString(),tenantId,handoffId).run();
+    return (result.meta.changes ?? 0) === 1;
+  }
+}
