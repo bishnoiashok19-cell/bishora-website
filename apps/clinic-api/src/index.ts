@@ -146,6 +146,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     const patient = isRecord(rawBody.patient) ? rawBody.patient : {};
     const patientName = typeof patient.name === "string" ? patient.name.trim() : "";
     const patientPhone = typeof patient.phone === "string" ? patient.phone.trim() : "";
+    const smsConsent = patient.consentToSms === true ? 1 : 0;
 
     if (!slotId || !doctorId || !serviceId || !idempotencyKey || !patientName || !patientPhone) {
       return error("slotId, doctorId, serviceId, patient name, patient phone and idempotencyKey are required.", 400, "VALIDATION_ERROR");
@@ -187,8 +188,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     try {
       await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO patients (id, tenant_id, name, phone) VALUES (?, ?, ?, ?)",
-        ).bind(patientId, tenant.id, patientName, patientPhone),
+          "INSERT INTO patients (id, tenant_id, name, phone, notification_sms_consent) VALUES (?, ?, ?, ?, ?)",
+        ).bind(patientId, tenant.id, patientName, patientPhone, smsConsent),
         env.DB.prepare(
           "INSERT INTO appointments (id, tenant_id, slot_id, doctor_id, service_id, patient_id, source, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, 'web', ?)",
         ).bind(appointmentId, tenant.id, slotId, doctorId, serviceId, patientId, idempotencyKey),
