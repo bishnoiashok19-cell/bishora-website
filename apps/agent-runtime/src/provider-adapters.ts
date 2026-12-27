@@ -33,6 +33,7 @@ export class OpenAIChatAdapter implements ModelProvider {
     if (!options.apiKey.trim()) throw new Error("OpenAI API key is required.");
     this.fetcher = options.fetcher ?? fetch;
     this.endpoint = options.endpoint ?? "https://api.openai.com/v1/chat/completions";
+    if (new URL(this.endpoint).protocol !== "https:") throw new Error("Provider endpoint must use HTTPS.");
   }
   async generate(request: ModelRequest): Promise<ProviderResult> {
     const response = await this.fetcher(this.endpoint, {
@@ -53,6 +54,7 @@ export class OpenAIChatAdapter implements ModelProvider {
     const text = boundedText(choice?.message?.content);
     if (!choice || typeof choice.message?.content !== "string") throw new ProviderRequestError("openai", 502, "OpenAI returned an invalid response.", false);
     const inputTokens = positiveInt(data.usage?.prompt_tokens), outputTokens = positiveInt(data.usage?.completion_tokens);
+    if (inputTokens === undefined || outputTokens === undefined) throw new ProviderRequestError("openai", 502, "OpenAI usage data is missing; metered execution cannot continue.", false);
     return {
       text,
       finishReason: choice.finish_reason === "length" ? "length" : choice.finish_reason === "content_filter" ? "refusal" : "stop",
@@ -69,6 +71,7 @@ export class GeminiGenerateContentAdapter implements ModelProvider {
     if (!options.apiKey.trim()) throw new Error("Gemini API key is required.");
     this.fetcher = options.fetcher ?? fetch;
     this.endpoint = options.endpoint ?? "https://generativelanguage.googleapis.com/v1beta/models";
+    if (new URL(this.endpoint).protocol !== "https:") throw new Error("Provider endpoint must use HTTPS.");
   }
   async generate(request: ModelRequest): Promise<ProviderResult> {
     const model = encodeURIComponent(request.modelKey);
@@ -91,6 +94,7 @@ export class GeminiGenerateContentAdapter implements ModelProvider {
     const text = (candidate?.content?.parts ?? []).map((part) => boundedText(part.text)).join("");
     if (!candidate || !text) throw new ProviderRequestError("gemini", 502, "Gemini returned an empty or invalid response.", false);
     const inputTokens = positiveInt(data.usageMetadata?.promptTokenCount), outputTokens = positiveInt(data.usageMetadata?.candidatesTokenCount);
+    if (inputTokens === undefined || outputTokens === undefined) throw new ProviderRequestError("gemini", 502, "Gemini usage data is missing; metered execution cannot continue.", false);
     return {
       text,
       finishReason: candidate.finishReason === "MAX_TOKENS" ? "length" : candidate.finishReason === "SAFETY" ? "refusal" : "stop",
