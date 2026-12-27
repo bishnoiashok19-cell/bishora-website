@@ -8,4 +8,4 @@ database_name = "bishora-clinic-db"
 database_id = "REPLACE_WITH_DATABASE_ID"
 
 [vars]
-APP_ENV = "development"
+APP_ENV = "development"\nFIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
