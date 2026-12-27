@@ -24,7 +24,7 @@ async function verifiedClaims(request: Request, env: PlatformEnv): Promise<Claim
     const claims = JSON.parse(new TextDecoder().decode(decode64(parts[1]))) as Claims;
     const now = Math.floor(Date.now() / 1000);
     if (header.alg !== "RS256" || !header.kid || claims.aud !== project || claims.iss !== `https://securetoken.google.com/${project}` ||
-      !claims.sub || !claims.email || claims.exp <= now || claims.iat > now + 60 || claims.auth_time > now + 60) return null;
+      !claims.sub || !claims.email || claims.email_verified !== true || claims.exp <= now || claims.iat > now + 60 || claims.auth_time > now + 60) return null;
     if (!jwks || jwks.until < Date.now()) {
       const result = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
       if (!result.ok) return null;
