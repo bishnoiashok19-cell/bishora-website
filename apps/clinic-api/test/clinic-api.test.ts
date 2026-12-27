@@ -12,6 +12,7 @@ const MIGRATION_SQL = [
   readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8"),
   readFileSync(new URL("../migrations/0002_harden_booking_guards.sql", import.meta.url), "utf8"),
   readFileSync(new URL("../migrations/0003_identity_memberships_audit.sql", import.meta.url), "utf8"),
+  readFileSync(new URL("../migrations/0004_agent_runtime_persistence.sql", import.meta.url), "utf8"),
 ];
 const SEED_SQL = readFileSync(new URL("../seed/demo.sql", import.meta.url), "utf8");
 
@@ -114,7 +115,7 @@ let db: TestDb;
 let env: TestEnv;
 
 async function resetData(): Promise<void> {
-  const cleanup = ["audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
+  const cleanup = ["agent_handoffs", "agent_events", "agent_usage_records", "agent_knowledge_documents", "agent_conversation_messages", "agent_prompt_templates", "audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
     .map((table) => db.prepare(`DELETE FROM ${table}`));
   const seed = SEED_STATEMENTS.map((statement) => db.prepare(statement));
   await db.batch([
