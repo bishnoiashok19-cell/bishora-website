@@ -52,6 +52,7 @@ export default function Contact() {
 
     const exact = serviceNames.find((name) => name === requested);
     if (exact) return exact;
+    if (requested === 'Custom AI Agent' || requested === 'Clinic AI Agent Pilot') return requested;
 
     const partial = serviceNames.find((name) =>
       name.toLowerCase().startsWith(requested.toLowerCase()),
