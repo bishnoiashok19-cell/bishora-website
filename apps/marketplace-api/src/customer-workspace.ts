@@ -40,7 +40,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   if(!user)sql.push(env.DB.prepare("INSERT INTO customer_users(id,firebase_uid,email,display_name,email_verified) VALUES(?,?,?,?,1)").bind(uid,c.sub,c.email.toLowerCase(),str(c.name,100)||null));
   sql.push(env.DB.prepare("INSERT INTO customer_tenants(id,business_name,business_type,contact_email,contact_phone,timezone,locale) VALUES(?,?,?,?,?,?,?)").bind(tid,n,type,email,phone||null,str(b?.timezone,80)||"Asia/Kolkata",str(b?.locale,20)||"en-IN"));
   sql.push(env.DB.prepare("INSERT INTO customer_memberships(id,tenant_id,user_id,role,status) VALUES(?,?,?,'business_owner','active')").bind(mid,tid,uid));
-  sql.push(env.DB.prepare("INSERT INTO customer_purchased_agents(tenant_id,agent_slug,display_name,status) VALUES(?,?,?,'pending_setup')").bind(tid,"clinic-ai-agent","Clinic AI Agent"));
+  if(/clinic|health/i.test(type)) sql.push(env.DB.prepare("INSERT INTO customer_purchased_agents(tenant_id,agent_slug,display_name,status) VALUES(?,?,?,'pending_setup')").bind(tid,"clinic-ai-agent","Clinic AI Agent"));
   await env.DB.batch(sql);return out({tenantId:tid,created:true},201);
  }
  if(!path.startsWith("/api/customer/"))return null;
