@@ -1,11 +1,11 @@
 import {
   AgentRegistry,
   ToolRegistry,
-  createAgentRuntimeConfig,
   runAgent,
   OpenAIChatAdapter,
   type AgentSession,
 } from "../../agent-runtime/src/index.js";
+import { createAgentRuntimeConfig } from "../../agent-runtime/src/config.js";
 
 type AiEnv = { OPENAI_API_KEY?: string; OPENAI_MODEL?: string; DB: D1Database };
 type ChatTurn = { direction: string; body: string };
