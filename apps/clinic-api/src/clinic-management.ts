@@ -1,0 +1,152 @@
+type ClinicEnv = { DB: D1Database; FIREBASE_PROJECT_ID?: string; APP_ENV?: string };
+type Claims = { sub:string; email:string; email_verified?:boolean; name?:string; aud:string; iss:string; exp:number; iat:number; auth_time:number };
+type Staff = { id:string; tenantId:string; role:"clinic_admin"|"doctor"|"receptionist"; doctorId:string|null; displayName:string };
+let jwks:{keys:JsonWebKey[];expires:number}|null=null;
+const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"}});
+const fail=(code:string,message:string,status:number)=>reply({error:{code,message}},status);
+const makeId=(prefix:string)=>prefix+"_"+crypto.randomUUID().replace(/-/g,"");
+const clean=(v:unknown,max:number)=>typeof v==="string"?v.trim().slice(0,max):"";
+function decode(value:string):Uint8Array{const s=value.replace(/-/g,"+").replace(/_/g,"/");const raw=atob(s+"=".repeat((4-s.length%4)%4));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
+async function verify(req:Request,env:ClinicEnv):Promise<Claims|null>{
+ const token=(req.headers.get("Authorization")||"").match(/^Bearer\s+([\w.-]+)$/i)?.[1],project=env.FIREBASE_PROJECT_ID?.trim();
+ if(!token||!project)return null;const parts=token.split(".");if(parts.length!==3)return null;
+ try{
+  const header=JSON.parse(new TextDecoder().decode(decode(parts[0]))) as {alg:string;kid:string};
+  const c=JSON.parse(new TextDecoder().decode(decode(parts[1]))) as Claims,now=Math.floor(Date.now()/1000);
+  if(header.alg!=="RS256"||!header.kid||c.aud!==project||c.iss!==`https://securetoken.google.com/${project}`||!c.sub||!c.email||c.email_verified!==true||c.exp<=now||c.iat>now+60||c.auth_time>now+60)return null;
+  if(!jwks||jwks.expires<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return null;jwks={keys:(await r.json() as {keys:JsonWebKey[]}).keys,expires:Date.now()+3600000}}
+  const key=jwks.keys.find(k=>(k as JsonWebKey&{kid?:string}).kid===header.kid);if(!key)return null;
+  const publicKey=await crypto.subtle.importKey("jwk",key,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+  return await crypto.subtle.verify("RSASSA-PKCS1-v1_5",publicKey,decode(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]))?c:null;
+ }catch{return null}
+}
+async function activeStaff(req:Request,env:ClinicEnv):Promise<{claims:Claims;staff:Staff}|null>{
+ const claims=await verify(req,env);if(!claims)return null;
+ const url=new URL(req.url),tenantId=url.searchParams.get("tenantId")||req.headers.get("X-Bishora-Tenant")||"";
+ if(!tenantId)return null;
+ const staff=await env.DB.prepare("SELECT id,tenant_id AS tenantId,role,doctor_id AS doctorId,display_name AS displayName FROM clinic_staff WHERE tenant_id=? AND identity_subject=? AND status='active'").bind(tenantId,claims.sub).first<Staff>();
+ return staff?{claims,staff}:null;
+}
+async function audit(env:ClinicEnv,staff:Staff,action:string,type:string,resource:string){
+ await env.DB.prepare("INSERT INTO clinic_audit_events(id,tenant_id,actor_staff_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId("caud"),staff.tenantId,staff.id,action,type,resource).run();
+}
+async function body(req:Request):Promise<Record<string,unknown>|null>{const v=await req.json().catch(()=>null);return v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:null}
+const admin=(s:Staff)=>s.role==="clinic_admin";
+export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<Response|null>{
+ const url=new URL(req.url),path=url.pathname,method=req.method;
+ if(path==="/api/clinic/onboarding"&&method==="POST"){
+  const claims=await verify(req,env);if(!claims)return fail("AUTH_REQUIRED","Verified Firebase sign-in is required.",401);
+  const b=await body(req);if(!b)return fail("INVALID_BODY","A JSON object is required.",400);
+  const name=clean(b.clinicName,140),timezone=clean(b.timezone,80)||"Asia/Kolkata",address=clean(b.address,300),phone=clean(b.contactPhone,25),description=clean(b.description,1000);
+  if(name.length<2||phone&&!/^\+?[0-9 ()-]{7,20}$/.test(phone))return fail("VALIDATION_ERROR","Valid clinic name and contact phone are required.",400);
+  const prior=await env.DB.prepare("SELECT t.id,t.slug FROM tenants t JOIN clinic_staff s ON s.tenant_id=t.id WHERE s.identity_subject=? AND s.role='clinic_admin' AND s.status='active' LIMIT 1").bind(claims.sub).first<{id:string;slug:string}>();
+  if(prior)return reply({tenantId:prior.id,slug:prior.slug,alreadyOnboarded:true});
+  const tenantId=makeId("clinic"),staffId=makeId("staff"),base=name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48)||"clinic",slug=base+"-"+crypto.randomUUID().slice(0,8);
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO tenants(id,slug,name,timezone,status) VALUES(?,?,?,?,'active')").bind(tenantId,slug,name,timezone),
+   env.DB.prepare("INSERT INTO clinic_profiles(tenant_id,legal_name,address,contact_email,contact_phone,public_description,booking_enabled) VALUES(?,?,?,?,?,?,0)").bind(tenantId,name,address||null,claims.email,phone||null,description||null),
+   env.DB.prepare("INSERT INTO clinic_staff(id,tenant_id,identity_subject,display_name,email,role,status) VALUES(?,?,?,?,?,'clinic_admin','active')").bind(staffId,tenantId,claims.sub,clean(claims.name,100)||claims.email,claims.email)
+  ]);
+  return reply({created:true,tenantId,slug,bookingEnabled:false},201);
+ }
+ if(!path.startsWith("/api/clinic/"))return null;
+ if(path==="/api/clinic/session"&&method==="GET"){
+  const claims=await verify(req,env);if(!claims)return fail("AUTH_REQUIRED","Firebase session is invalid or expired.",401);
+  const rows=await env.DB.prepare("SELECT s.tenant_id AS tenantId,t.slug,t.name AS clinicName,s.role,s.doctor_id AS doctorId FROM clinic_staff s JOIN tenants t ON t.id=s.tenant_id WHERE s.identity_subject=? AND s.status='active' AND t.status='active' ORDER BY t.name").bind(claims.sub).all();
+  return reply({clinics:rows.results});
+ }
+ const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
+ const {staff}=context;
+ const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules|appointments|patients)$/);
+ if(!clinicMatch)return fail("NOT_FOUND","Clinic route not found.",404);
+ const resource=clinicMatch[1];
+ if(resource==="profile"&&method==="GET"){
+  const profile=await env.DB.prepare("SELECT t.id AS tenantId,t.slug,t.name,t.timezone,p.legal_name AS legalName,p.address,p.contact_email AS contactEmail,p.contact_phone AS contactPhone,p.public_description AS description,p.booking_enabled AS bookingEnabled FROM tenants t LEFT JOIN clinic_profiles p ON p.tenant_id=t.id WHERE t.id=?").bind(staff.tenantId).first();
+  return reply({profile});
+ }
+ if(resource==="profile"&&method==="PATCH"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can update clinic settings.",403);
+  const b=await body(req);if(!b)return fail("INVALID_BODY","A JSON object is required.",400);
+  const name=clean(b.name,140),tz=clean(b.timezone,80),address=clean(b.address,300),email=clean(b.contactEmail,180).toLowerCase(),phone=clean(b.contactPhone,25),description=clean(b.description,1000),enabled=b.bookingEnabled===true?1:b.bookingEnabled===false?0:null;
+  if(name.length<2||!tz||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)||phone&&!/^\+?[0-9 ()-]{7,20}$/.test(phone)||enabled===null)return fail("VALIDATION_ERROR","Clinic profile fields are invalid.",400);
+  await env.DB.batch([
+   env.DB.prepare("UPDATE tenants SET name=?,timezone=? WHERE id=?").bind(name,tz,staff.tenantId),
+   env.DB.prepare("INSERT INTO clinic_profiles(tenant_id,legal_name,address,contact_email,contact_phone,public_description,booking_enabled,updated_at) VALUES(?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(tenant_id) DO UPDATE SET legal_name=excluded.legal_name,address=excluded.address,contact_email=excluded.contact_email,contact_phone=excluded.contact_phone,public_description=excluded.public_description,booking_enabled=excluded.booking_enabled,updated_at=excluded.updated_at").bind(staff.tenantId,name,address||null,email||null,phone||null,description||null,enabled)
+  ]);
+  await audit(env,staff,"clinic.profile.updated","clinic",staff.tenantId);return reply({updated:true});
+ }
+ if(resource==="doctors"&&method==="GET"){
+  const rows=await env.DB.prepare("SELECT id,name,specialty,active FROM doctors WHERE tenant_id=? ORDER BY name").bind(staff.tenantId).all();return reply({doctors:rows.results});
+ }
+ if(resource==="doctors"&&method==="POST"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can add doctors.",403);
+  const b=await body(req),name=clean(b?.name,120),specialty=clean(b?.specialty,120);if(name.length<2)return fail("VALIDATION_ERROR","Doctor name is required.",400);
+  const doctorId=makeId("doc");await env.DB.prepare("INSERT INTO doctors(id,tenant_id,name,specialty,active) VALUES(?,?,?,?,1)").bind(doctorId,staff.tenantId,name,specialty||null).run();await audit(env,staff,"doctor.created","doctor",doctorId);return reply({doctorId},201);
+ }
+ if(resource==="doctors"&&method==="PATCH"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can update doctors.",403);
+  const b=await body(req),doctorId=clean(b?.doctorId,100),name=clean(b?.name,120),specialty=clean(b?.specialty,120),active=b?.active===false?0:1;
+  if(!doctorId||name.length<2)return fail("VALIDATION_ERROR","doctorId and doctor name are required.",400);
+  const r=await env.DB.prepare("UPDATE doctors SET name=?,specialty=?,active=? WHERE tenant_id=? AND id=?").bind(name,specialty||null,active,staff.tenantId,doctorId).run();if(!r.meta.changes)return fail("NOT_FOUND","Doctor not found.",404);await audit(env,staff,"doctor.updated","doctor",doctorId);return reply({updated:true});
+ }
+ if(resource==="services"&&method==="GET"){
+  const rows=await env.DB.prepare("SELECT id,name,duration_minutes AS durationMinutes,fee_minor AS feeMinor,currency,active FROM services WHERE tenant_id=? ORDER BY name").bind(staff.tenantId).all();return reply({services:rows.results});
+ }
+ if(resource==="services"&&(method==="POST"||method==="PATCH")){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can manage services and fees.",403);
+  const b=await body(req),name=clean(b?.name,120),duration=Number(b?.durationMinutes),fee=Number(b?.feeMinor),currency=clean(b?.currency,3).toUpperCase()||"INR";
+  if(name.length<2||!Number.isInteger(duration)||duration<5||duration>480||!Number.isInteger(fee)||fee<0||currency.length!==3)return fail("VALIDATION_ERROR","Service name, duration, fee and currency are invalid.",400);
+  if(method==="POST"){const serviceId=makeId("svc");await env.DB.prepare("INSERT INTO services(id,tenant_id,name,duration_minutes,fee_minor,currency,active) VALUES(?,?,?,?,?,?,1)").bind(serviceId,staff.tenantId,name,duration,fee,currency).run();await audit(env,staff,"service.created","service",serviceId);return reply({serviceId},201)}
+  const serviceId=clean(b?.serviceId,100),active=b?.active===false?0:1;if(!serviceId)return fail("VALIDATION_ERROR","serviceId is required.",400);
+  const r=await env.DB.prepare("UPDATE services SET name=?,duration_minutes=?,fee_minor=?,currency=?,active=? WHERE tenant_id=? AND id=?").bind(name,duration,fee,currency,active,staff.tenantId,serviceId).run();if(!r.meta.changes)return fail("NOT_FOUND","Service not found.",404);await audit(env,staff,"service.updated","service",serviceId);return reply({updated:true});
+ }
+ if(resource==="schedules"&&method==="GET"){
+  if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
+  const doctorId=staff.role==="doctor"?staff.doctorId:clean(url.searchParams.get("doctorId"),100);
+  const rows=await env.DB.prepare("SELECT id,doctor_id AS doctorId,service_id AS serviceId,weekday,starts_local AS startsLocal,ends_local AS endsLocal,slot_interval_minutes AS slotIntervalMinutes,effective_from AS effectiveFrom,effective_until AS effectiveUntil,active FROM doctor_schedule_rules WHERE tenant_id=? AND (? IS NULL OR doctor_id=?) ORDER BY weekday,starts_local").bind(staff.tenantId,doctorId,doctorId).all();return reply({schedules:rows.results});
+ }
+ if(resource==="schedules"&&(method==="POST"||method==="PATCH")){
+  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins or doctors can manage schedules.",403);
+  const b=await body(req),doctorId=staff.role==="doctor"?staff.doctorId:clean(b?.doctorId,100),serviceId=clean(b?.serviceId,100),weekday=Number(b?.weekday),start=clean(b?.startsLocal,5),end=clean(b?.endsLocal,5),interval=Number(b?.slotIntervalMinutes),active=b?.active===false?0:1;
+  if(!doctorId||!serviceId||!Number.isInteger(weekday)||weekday<0||weekday>6||!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(end)||end<=start||!Number.isInteger(interval)||interval<5||interval>240)return fail("VALIDATION_ERROR","Schedule fields are invalid.",400);
+  const owns=await env.DB.prepare("SELECT 1 FROM doctors WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,doctorId).first();const service=await env.DB.prepare("SELECT 1 FROM services WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,serviceId).first();if(!owns||!service)return fail("NOT_FOUND","Active doctor or service not found in this clinic.",404);
+  if(method==="POST"){const scheduleId=makeId("sch");await env.DB.prepare("INSERT INTO doctor_schedule_rules(id,tenant_id,doctor_id,service_id,weekday,starts_local,ends_local,slot_interval_minutes,effective_from,effective_until,active) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(scheduleId,staff.tenantId,doctorId,serviceId,weekday,start,end,interval,clean(b?.effectiveFrom,10)||null,clean(b?.effectiveUntil,10)||null,active).run();await audit(env,staff,"schedule.created","schedule",scheduleId);return reply({scheduleId},201)}
+  const scheduleId=clean(b?.scheduleId,100);if(!scheduleId)return fail("VALIDATION_ERROR","scheduleId is required.",400);const r=await env.DB.prepare("UPDATE doctor_schedule_rules SET doctor_id=?,service_id=?,weekday=?,starts_local=?,ends_local=?,slot_interval_minutes=?,effective_from=?,effective_until=?,active=? WHERE tenant_id=? AND id=?").bind(doctorId,serviceId,weekday,start,end,interval,clean(b?.effectiveFrom,10)||null,clean(b?.effectiveUntil,10)||null,active,staff.tenantId,scheduleId).run();if(!r.meta.changes)return fail("NOT_FOUND","Schedule not found.",404);await audit(env,staff,"schedule.updated","schedule",scheduleId);return reply({updated:true});
+ }
+ if(resource==="appointments"&&method==="GET"){
+  const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100);
+  const doctorId=staff.role==="doctor"?staff.doctorId:null;
+  const rows=await env.DB.prepare("SELECT a.id,a.status,a.created_at AS createdAt,a.slot_id AS slotId,s.starts_at AS startsAt,s.ends_at AS endsAt,d.name AS doctorName,sv.name AS serviceName,p.id AS patientId,p.name AS patientName,p.phone AS patientPhone FROM appointments a JOIN appointment_slots s ON s.tenant_id=a.tenant_id AND s.id=a.slot_id JOIN doctors d ON d.tenant_id=a.tenant_id AND d.id=a.doctor_id JOIN services sv ON sv.tenant_id=a.tenant_id AND sv.id=a.service_id JOIN patients p ON p.tenant_id=a.tenant_id AND p.id=a.patient_id WHERE a.tenant_id=? AND (? IS NULL OR a.doctor_id=?) ORDER BY s.starts_at DESC LIMIT ?").bind(staff.tenantId,doctorId,doctorId,limit).all();return reply({appointments:rows.results});
+ }
+ if(resource==="appointments"&&method==="PATCH"){
+  if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
+  const b=await body(req),appointmentId=clean(b?.appointmentId,100),action=clean(b?.action,20),reason=clean(b?.reason,300);
+  if(!appointmentId||!["cancel","complete","no_show","reschedule"].includes(action))return fail("VALIDATION_ERROR","Appointment and supported action are required.",400);
+  const appt=await env.DB.prepare("SELECT id,doctor_id AS doctorId,slot_id AS slotId,status FROM appointments WHERE tenant_id=? AND id=?").bind(staff.tenantId,appointmentId).first<{id:string;doctorId:string;slotId:string;status:string}>();if(!appt)return fail("NOT_FOUND","Appointment not found.",404);
+  if(staff.role==="doctor"&&appt.doctorId!==staff.doctorId)return fail("FORBIDDEN","Doctors can only manage their own appointments.",403);
+  if(action==="reschedule"){
+   const newSlotId=clean(b?.newSlotId,100);if(!newSlotId||newSlotId===appt.slotId)return fail("VALIDATION_ERROR","Choose a different appointment slot.",400);
+   try{await env.DB.batch([
+    env.DB.prepare("UPDATE appointments SET status='cancelled' WHERE tenant_id=? AND id=? AND status='confirmed'").bind(staff.tenantId,appointmentId),
+    env.DB.prepare("INSERT INTO appointments(id,tenant_id,slot_id,doctor_id,service_id,patient_id,source,idempotency_key) SELECT ?,tenant_id,?,doctor_id,service_id,patient_id,'staff',? FROM appointments WHERE tenant_id=? AND id=?").bind(makeId("appt"),newSlotId,makeId("idem"),staff.tenantId,appointmentId),
+    env.DB.prepare("INSERT INTO appointment_reschedule_history(id,tenant_id,appointment_id,previous_slot_id,new_slot_id,reason,actor_staff_id) VALUES(?,?,?,?,?,?,?)").bind(makeId("resh"),staff.tenantId,appointmentId,appt.slotId,newSlotId,reason||null,staff.id)
+   ])}catch{return fail("SLOT_UNAVAILABLE","New slot is unavailable; the appointment was not rescheduled.",409)}
+   await audit(env,staff,"appointment.rescheduled","appointment",appointmentId);return reply({rescheduled:true});
+  }
+  if(action==="cancel"||action==="complete"||action==="no_show"){
+   if(action!=="cancel"&&!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins or the assigned doctor can complete appointments.",403);
+   const status=action==="cancel"?"cancelled":action==="complete"?"completed":"no_show";
+   const r=await env.DB.prepare("UPDATE appointments SET status=? WHERE tenant_id=? AND id=? AND status='confirmed'").bind(status,staff.tenantId,appointmentId).run();if(!r.meta.changes)return fail("CONFLICT","Appointment is no longer confirmed.",409);
+   await env.DB.prepare("UPDATE appointment_status_history SET reason=?,actor_staff_id=? WHERE tenant_id=? AND appointment_id=? AND id=(SELECT id FROM appointment_status_history WHERE tenant_id=? AND appointment_id=? ORDER BY created_at DESC LIMIT 1)").bind(reason||null,staff.id,staff.tenantId,appointmentId,staff.tenantId,appointmentId).run();
+   await audit(env,staff,"appointment."+action,"appointment",appointmentId);return reply({updated:true,status});
+  }
+ }
+ if(resource==="patients"&&method==="GET"){
+  if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
+  const patientId=clean(url.searchParams.get("patientId"),100);if(!patientId)return fail("PATIENT_ID_REQUIRED","A patientId is required.",400);
+  const patient=await env.DB.prepare("SELECT id,name,phone,created_at AS createdAt FROM patients WHERE tenant_id=? AND id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=patients.tenant_id AND a.patient_id=patients.id AND a.doctor_id=?))").bind(staff.tenantId,patientId,staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).first();
+  if(!patient)return fail("NOT_FOUND","Patient not found in your permitted clinic scope.",404);
+  await audit(env,staff,"patient.record.viewed","patient",patientId);return reply({patient});
+ }
+ return fail("METHOD_NOT_ALLOWED","Method not allowed for this clinic resource.",405);
+}
