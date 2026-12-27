@@ -21,7 +21,7 @@ export async function verifyHmacWebhook(
 ): Promise<boolean> {
   if (!secret || !signatureHeader || rawBody.length > 256_000) return false;
   if (timestampHeader !== undefined) {
-    if (!timestampHeader || !/^\\d{10}$/.test(timestampHeader)) return false;
+    if (!timestampHeader || !/^\d{10}$/.test(timestampHeader)) return false;
     const timestamp = Number(timestampHeader);
     if (!Number.isSafeInteger(timestamp) || Math.abs(nowSeconds - timestamp) > 300) return false;
   }
