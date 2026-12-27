@@ -131,3 +131,14 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - `apps/agent-runtime/src/channels.ts` provides fail-closed channel consent matching, bounded retry timing and safe provider error codes.
 - No email/WhatsApp provider adapter is configured; no outbound message dispatcher exists. Queue schema is dormant and no messages are sent.
 - Migrations 0007–0010 are source only and have not been applied. Do not enable for real clinical traffic before privacy/security review and consolidated verification.
+
+### Phase 7 outbound delivery and provider webhook foundations (source only)
+
+- `src/outbox-worker.ts` is invoked by the existing hourly Worker cron. It claims at most 10 due outbox rows per run, requires tenant/channel/purpose-specific consent, checks tenant-owned active templates (and WhatsApp template approval), sends Email through Resend and WhatsApp through the official Meta Cloud API only when the corresponding Worker secrets/configuration exist, and records provider IDs.
+- Failed deliveries receive bounded retry scheduling and safe error codes; exhausted attempts or invalid payload/template/consent become dead-letter/cancelled. Provider credentials are never stored in source.
+- Configure only after explicit owner approval: `RESEND_API_KEY`, `RESEND_FROM`, `META_WHATSAPP_TOKEN`, `META_PHONE_NUMBER_ID`, `META_GRAPH_VERSION` (optional; defaults to v23.0). No credentials have been configured.
+- `POST /api/webhooks/whatsapp` validates Meta's `X-Hub-Signature-256` HMAC header using `META_WEBHOOK_APP_SECRET`; `POST /api/webhooks/email` validates a normalized HMAC envelope using `x-bishora-signature` and `EMAIL_WEBHOOK_SECRET`. Both require a normalized event object with `eventId`, `providerMessageId`, and `status`; events are replay-protected and update the tenant-neutral provider ID match in outbox/delivery ledger.
+- Provider-specific event normalization still needs to be configured at the provider edge. In particular, Resend's native Svix webhook signature format is not the same as this normalized HMAC contract; do not point Resend directly at this endpoint without a verified Svix adapter.
+- Migration `0011_channel_consent_webhook_events.sql` adds explicit hashed-recipient consent and webhook replay storage. It is source only and has not been applied.
+- Outbox dispatch is dormant until migration 0011 and earlier Phase 7 migrations are applied, provider secrets are approved/configured, consent rows and approved templates exist, and the Worker is deployed. The hourly cron is not proof of live delivery.
+- No tests, typechecks, builds, migrations or deployments have been run. No live messages have been sent.
