@@ -32,6 +32,18 @@ async function audit(env:ClinicEnv,staff:Staff,action:string,type:string,resourc
 }
 async function body(req:Request):Promise<Record<string,unknown>|null>{const v=await req.json().catch(()=>null);return v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:null}
 const admin=(s:Staff)=>s.role==="clinic_admin";
+function localDateTimeToUtc(date:string,time:string,timezone:string):Date|null{
+ const [year,month,day]=date.split("-").map(Number),[hour,minute]=time.split(":").map(Number);
+ if(!year||!month||!day||!Number.isInteger(hour)||!Number.isInteger(minute))return null;
+ const target=Date.UTC(year,month-1,day,hour,minute,0),formatter=new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+ let candidate=target;
+ for(let i=0;i<4;i++){
+  const parts=Object.fromEntries(formatter.formatToParts(new Date(candidate)).map(p=>[p.type,p.value]));
+  const represented=Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day),Number(parts.hour),Number(parts.minute),Number(parts.second));
+  const delta=target-represented;if(delta===0)return new Date(candidate);candidate+=delta;
+ }
+ return null;
+}
 export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<Response|null>{
  const url=new URL(req.url),path=url.pathname,method=req.method;
  if(path==="/api/clinic/onboarding"&&method==="POST"){
@@ -123,6 +135,43 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   if(method==="POST"){const serviceId=makeId("svc");await env.DB.prepare("INSERT INTO services(id,tenant_id,name,duration_minutes,fee_minor,currency,active) VALUES(?,?,?,?,?,?,1)").bind(serviceId,staff.tenantId,name,duration,fee,currency).run();await audit(env,staff,"service.created","service",serviceId);return reply({serviceId},201)}
   const serviceId=clean(b?.serviceId,100),active=b?.active===false?0:1;if(!serviceId)return fail("VALIDATION_ERROR","serviceId is required.",400);
   const r=await env.DB.prepare("UPDATE services SET name=?,duration_minutes=?,fee_minor=?,currency=?,active=? WHERE tenant_id=? AND id=?").bind(name,duration,fee,currency,active,staff.tenantId,serviceId).run();if(!r.meta.changes)return fail("NOT_FOUND","Service not found.",404);await audit(env,staff,"service.updated","service",serviceId);return reply({updated:true});
+ }
+ if(resource==="schedules"&&method==="POST"&&url.pathname==="/api/clinic/schedules/generate"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can generate appointment slots.",403);
+  const b=await body(req),from=clean(b?.dateFrom,10),to=clean(b?.dateTo,10);
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(to)||Date.parse(to+"T00:00:00Z")<Date.parse(from+"T00:00:00Z")||Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z")>31*86400000)return fail("INVALID_DATE_RANGE","Provide a valid date range of at most 32 calendar days.",400);
+  const clinic=await env.DB.prepare("SELECT timezone FROM tenants WHERE id=?").bind(staff.tenantId).first<{timezone:string}>();if(!clinic)return fail("NOT_FOUND","Clinic not found.",404);
+  const rules=await env.DB.prepare("SELECT r.id,r.doctor_id AS doctorId,r.service_id AS serviceId,r.weekday,r.starts_local AS startsLocal,r.ends_local AS endsLocal,r.slot_interval_minutes AS intervalMinutes,sv.duration_minutes AS durationMinutes FROM doctor_schedule_rules r JOIN services sv ON sv.tenant_id=r.tenant_id AND sv.id=r.service_id AND sv.active=1 JOIN doctors d ON d.tenant_id=r.tenant_id AND d.id=r.doctor_id AND d.active=1 WHERE r.tenant_id=? AND r.active=1 AND (r.effective_from IS NULL OR r.effective_from<=?) AND (r.effective_until IS NULL OR r.effective_until>=?)").bind(staff.tenantId,to,from).all<any>();
+  let created=0,skipped=0;
+  for(let day=Date.parse(from+"T00:00:00Z");day<=Date.parse(to+"T00:00:00Z");day+=86400000){
+   const date=new Date(day).toISOString().slice(0,10),weekday=new Date(day).getUTCDay();
+   for(const rule of rules.results){
+    if(rule.weekday!==weekday)continue;
+    const [sh,sm]=rule.startsLocal.split(":").map(Number),[eh,em]=rule.endsLocal.split(":").map(Number);
+    const shiftStart=sh*60+sm,shiftEnd=eh*60+em;
+    for(let minute=shiftStart;minute+rule.durationMinutes<=shiftEnd;minute+=rule.intervalMinutes){
+     const startTime=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0"),endMinute=minute+rule.durationMinutes,endTime=String(Math.floor(endMinute/60)).padStart(2,"0")+":"+String(endMinute%60).padStart(2,"0");
+     const starts=localDateTimeToUtc(date,startTime,clinic.timezone),ends=localDateTimeToUtc(date,endTime,clinic.timezone);if(!starts||!ends||ends<=starts||starts.getTime()<=Date.now()){skipped++;continue}
+     const exception=await env.DB.prepare("SELECT 1 FROM doctor_schedule_exceptions WHERE tenant_id=? AND doctor_id=? AND (service_id IS NULL OR service_id=?) AND starts_at<? AND ends_at>? AND kind IN ('leave','blocked') LIMIT 1").bind(staff.tenantId,rule.doctorId,rule.serviceId,ends.toISOString(),starts.toISOString()).first();
+     if(exception){skipped++;continue}
+     const result=await env.DB.prepare("INSERT OR IGNORE INTO appointment_slots(id,tenant_id,doctor_id,service_id,starts_at,ends_at,status) VALUES(?,?,?,?,?,?,'open')").bind(makeId("slot"),staff.tenantId,rule.doctorId,rule.serviceId,starts.toISOString(),ends.toISOString()).run();
+     if(result.meta.changes)created++;else skipped++;
+    }
+   }
+  }
+  await audit(env,staff,"schedule.slots.generated","appointment_slots",from+"_"+to);return reply({created,skipped,dateFrom:from,dateTo:to,timezone:clinic.timezone});
+ }
+ if(resource==="schedules"&&method==="GET"&&url.pathname==="/api/clinic/schedules/exceptions"){
+  const doctorId=staff.role==="doctor"?staff.doctorId:clean(url.searchParams.get("doctorId"),100);
+  const rows=await env.DB.prepare("SELECT id,doctor_id AS doctorId,service_id AS serviceId,starts_at AS startsAt,ends_at AS endsAt,kind,reason FROM doctor_schedule_exceptions WHERE tenant_id=? AND (? IS NULL OR doctor_id=?) ORDER BY starts_at DESC LIMIT 200").bind(staff.tenantId,doctorId,doctorId).all();return reply({exceptions:rows.results});
+ }
+ if(resource==="schedules"&&method==="POST"&&url.pathname==="/api/clinic/schedules/exceptions"){
+  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins or doctors can add schedule exceptions.",403);
+  const b=await body(req),doctorId=staff.role==="doctor"?staff.doctorId:clean(b?.doctorId,100),serviceId=clean(b?.serviceId,100),starts=clean(b?.startsAt,40),ends=clean(b?.endsAt,40),kind=clean(b?.kind,20),reason=clean(b?.reason,300);
+  if(!doctorId||!Number.isFinite(Date.parse(starts))||!Number.isFinite(Date.parse(ends))||Date.parse(ends)<=Date.parse(starts)||!["leave","blocked","extra_hours"].includes(kind))return fail("VALIDATION_ERROR","Schedule exception fields are invalid.",400);
+  const doctor=await env.DB.prepare("SELECT 1 FROM doctors WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,doctorId).first();if(!doctor)return fail("NOT_FOUND","Active doctor not found.",404);
+  if(serviceId&&!await env.DB.prepare("SELECT 1 FROM services WHERE tenant_id=? AND id=?").bind(staff.tenantId,serviceId).first())return fail("NOT_FOUND","Service not found.",404);
+  const exceptionId=makeId("exc");await env.DB.prepare("INSERT INTO doctor_schedule_exceptions(id,tenant_id,doctor_id,service_id,starts_at,ends_at,kind,reason,created_by) VALUES(?,?,?,?,?,?,?,?,?)").bind(exceptionId,staff.tenantId,doctorId,serviceId||null,new Date(starts).toISOString(),new Date(ends).toISOString(),kind,reason||null,staff.id).run();await audit(env,staff,"schedule.exception.created","schedule_exception",exceptionId);return reply({exceptionId},201);
  }
  if(resource==="schedules"&&method==="GET"){
   if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
