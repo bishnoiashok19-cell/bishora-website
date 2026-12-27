@@ -43,7 +43,7 @@ Use an audited operator change procedure. Update `status` to `suspended` or `rev
 
 ## Release gates
 
-- Apply migration `0003_platform_admin.sql` only to a controlled environment after explicit approval.
+- Apply migrations `0003_platform_admin.sql` and `0004_platform_admin_operations.sql` only to a controlled environment after explicit approval. Migration 0004 adds tenant lifecycle state, agent version history and per-tenant usage budgets.
 - Confirm Firebase project ID and API URL configuration.
 - Run the consolidated authentication, RBAC, tenant-isolation, admin-action and audit tests after all phases are ready.
 - Do not expose the admin interface as production-ready until those checks pass.
