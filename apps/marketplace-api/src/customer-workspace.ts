@@ -13,7 +13,7 @@ async function claimsFor(req:Request,env:CustomerEnv):Promise<Claims|null>{
  const a=token.split(".");if(a.length!==3)return null;
  try{
   const h=JSON.parse(new TextDecoder().decode(b64(a[0]))) as {alg:string;kid:string},c=JSON.parse(new TextDecoder().decode(b64(a[1]))) as Claims,now=Math.floor(Date.now()/1000);
-  if(h.alg!=="RS256"||!h.kid||c.aud!==project||c.iss!==`https://securetoken.google.com/${project}`||!c.sub||!c.email||c.exp<=now||c.iat>now+60||c.auth_time>now+60)return null;
+  if(h.alg!=="RS256"||!h.kid||c.aud!==project||c.iss!==`https://securetoken.google.com/${project}`||!c.sub||!c.email||c.email_verified!==true||c.exp<=now||c.iat>now+60||c.auth_time>now+60)return null;
   if(!keys||keys.until<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return null;keys={keys:(await r.json() as {keys:JsonWebKey[]}).keys,until:Date.now()+3600000}}
   const jwk=keys.keys.find(k=>(k as JsonWebKey&{kid?:string}).kid===h.kid);if(!jwk)return null;
   const pk=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
@@ -24,7 +24,7 @@ async function principal(req:Request,env:CustomerEnv):Promise<Principal|null>{
  const c=await claimsFor(req,env);if(!c)return null;
  const u=await env.DB.prepare("SELECT id FROM customer_users WHERE firebase_uid=?").bind(c.sub).first<{id:string}>();if(!u)return null;
  const t=new URL(req.url).searchParams.get("tenantId")||req.headers.get("X-Bishora-Tenant")||"";if(!t)return null;
- const m=await env.DB.prepare("SELECT id,tenant_id AS tenantId,role,status FROM customer_memberships WHERE user_id=? AND tenant_id=?").bind(u.id,t).first<{id:string;tenantId:string;role:Principal["role"];status:string}>();
+ const m=await env.DB.prepare("SELECT id,tenant_id AS tenantId,role,status FROM customer_memberships m JOIN customer_tenants t ON t.id=m.tenant_id WHERE m.user_id=? AND m.tenant_id=? AND t.status='active'").bind(u.id,t).first<{id:string;tenantId:string;role:Principal["role"];status:string}>();
  return m?.status==="active"?{userId:u.id,tenantId:m.tenantId,membershipId:m.id,role:m.role}:null;
 }
 const audit=(e:CustomerEnv,p:Principal,a:string,t:string,r:string)=>e.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(id("aud"),p.tenantId,p.userId,a,t,r).run();
@@ -47,7 +47,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  if(path==="/api/customer/auth/session"&&method==="GET"){
   const c=await claimsFor(req,env);if(!c)return err("UNAUTHENTICATED","Firebase session is invalid or expired.",401);
   const user=await env.DB.prepare("SELECT id FROM customer_users WHERE firebase_uid=?").bind(c.sub).first<{id:string}>();if(!user)return out({authenticated:true,onboarded:false,tenants:[]});
-  const rows=await env.DB.prepare("SELECT t.id AS tenantId,t.business_name AS businessName,m.role FROM customer_memberships m JOIN customer_tenants t ON t.id=m.tenant_id WHERE m.user_id=? AND m.status='active'").bind(user.id).all();return out({authenticated:true,onboarded:rows.results.length>0,tenants:rows.results});
+  const rows=await env.DB.prepare("SELECT t.id AS tenantId,t.business_name AS businessName,m.role FROM customer_memberships m JOIN customer_tenants t ON t.id=m.tenant_id WHERE m.user_id=? AND m.status='active' AND t.status='active'").bind(user.id).all();return out({authenticated:true,onboarded:rows.results.length>0,tenants:rows.results});
  }
  const p=await principal(req,env);if(!p)return err("WORKSPACE_AUTH_REQUIRED","Sign in and select an active workspace.",401);
  const allowed=(permission:string)=>perms[p.role].includes(permission);
