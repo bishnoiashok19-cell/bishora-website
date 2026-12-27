@@ -330,3 +330,5 @@ export * from "./human-handoff.js";
 export * from "./budget-guard.js";
 
 export * from "./agent-turn-service.js";
+
+export * from "./provider-registry-factory.js";
