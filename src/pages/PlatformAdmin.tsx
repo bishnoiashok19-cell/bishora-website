@@ -46,6 +46,11 @@ export default function AdminDashboard() {
   const [reasonBySlug, setReasonBySlug] = useState<Record<string, string>>({});
   const [busySlug, setBusySlug] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
+  const [newTenantId, setNewTenantId] = useState('');
+  const [newPlanId, setNewPlanId] = useState('');
+  const [newSubscriptionReason, setNewSubscriptionReason] = useState('');
+  const [newTicketSubject, setNewTicketSubject] = useState('');
+  const [newTicketTenant, setNewTicketTenant] = useState('');
 
   const request = useCallback(async (path: string, init: RequestInit = {}) => {
     if (!api) throw new Error('Marketplace API URL is not configured.');
@@ -70,7 +75,11 @@ export default function AdminDashboard() {
         logs: '/api/platform/admin/audit',
         support: '/api/platform/admin/support',
       };
-      setData(await request(paths[target]));
+      const result = await request(paths[target]);
+      if (target === 'subscriptions') {
+        const planResult = await request('/api/platform/admin/plans');
+        setData({ ...result, plans: planResult.plans || [] });
+      } else setData(result);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not load admin data'); }
     finally { setLoading(false); }
   }, [request, tab, search]);
@@ -102,6 +111,46 @@ export default function AdminDashboard() {
       await load('agents');
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not update agent'); }
     finally { setBusySlug(''); }
+  }
+  async function createSubscription(event: FormEvent) {
+    event.preventDefault(); setError(''); setNotice('');
+    try {
+      await request('/api/platform/admin/subscriptions', { method: 'POST', body: JSON.stringify({ tenantId: newTenantId.trim(), planId: newPlanId.trim(), status: 'trialing', reason: newSubscriptionReason.trim() }) });
+      setNewTenantId(''); setNewPlanId(''); setNewSubscriptionReason('');
+      setNotice('Manual subscription record create ho gaya; koi payment charge nahi hua.');
+      await load('subscriptions');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Subscription create failed'); }
+  }
+  async function createTicket(event: FormEvent) {
+    event.preventDefault(); setError(''); setNotice('');
+    try {
+      await request('/api/platform/admin/support', { method: 'POST', body: JSON.stringify({ tenantId: newTicketTenant.trim() || undefined, subject: newTicketSubject.trim(), priority: 'normal' }) });
+      setNewTicketSubject(''); setNewTicketTenant('');
+      setNotice('Support ticket create ho gaya.');
+      await load('support');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Ticket create failed'); }
+  }
+  async function updateTicket(id: string) {
+    const status = window.prompt('New status: open, in_progress, waiting_customer, resolved, closed');
+    if (!status) return;
+    const reason = window.prompt('Reason (minimum 5 characters):');
+    if (!reason) return;
+    try {
+      await request('/api/platform/admin/support/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, reason }) });
+      setNotice('Support ticket update ho gaya.');
+      await load('support');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Ticket update failed'); }
+  }
+  async function updateSubscription(id: string) {
+    const status = window.prompt('New status: trialing, active, past_due, paused, cancelled, expired');
+    if (!status) return;
+    const reason = window.prompt('Reason (minimum 5 characters):');
+    if (!reason) return;
+    try {
+      await request('/api/platform/admin/subscriptions/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status, reason }) });
+      setNotice('Subscription status update ho gaya; koi payment charge nahi hua.');
+      await load('subscriptions');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Subscription update failed'); }
   }
   function logout() { setToken(''); setAdmin(null); setPermissions([]); setData({}); setPassword(''); setNotice(''); setError(''); }
 
@@ -157,10 +206,12 @@ export default function AdminDashboard() {
               {!list('tenants').length && !loading && <p className="py-8 text-center text-sm text-ink-500">No tenant records returned.</p>}
             </div>}
             {tab === 'agents' && <div className="space-y-4">{list('agents').map((row) => <article key={String(row.slug)} className="rounded-xl border border-ink-100 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-ink-950">{String(row.displayName || row.slug)}</h3><p className="mt-1 text-xs text-ink-500">{String(row.slug)} · {String(row.vertical)} · v{String(row.version)}</p></div><span className="rounded-full bg-ink-100 px-3 py-1 text-xs font-bold">{String(row.visibility)}</span></div><p className="mt-2 text-sm text-ink-600">{String(row.description || '')}</p><label className="mt-4 block text-xs font-semibold text-ink-600">Reason for status change<input value={reasonBySlug[String(row.slug)] || ''} onChange={(e) => setReasonBySlug((current) => ({ ...current, [String(row.slug)]: e.target.value }))} placeholder="Required audit reason (min 5 characters)" className="mt-1 h-10 w-full rounded-lg border border-ink-200 px-3 text-sm" /></label><div className="mt-3 flex flex-wrap gap-2">{(['draft','published','paused','archived'] as const).filter((state) => state !== row.visibility).map((state) => <button key={state} disabled={busySlug === row.slug} onClick={() => { if (window.confirm(`Change ${String(row.slug)} to ${state}?`)) void changeAgent(String(row.slug), state); }} className="rounded-lg border border-ink-200 px-3 py-2 text-xs font-bold capitalize text-ink-700 hover:border-brand-500 disabled:opacity-50">{state}</button>)}</div></article>)}{!list('agents').length && !loading && <p className="py-8 text-center text-sm text-ink-500">No agent catalog records. Apply the Phase 5 migration in staging after approval.</p>}</div>}
-            {tab === 'subscriptions' && <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-ink-50"><tr>{['Customer','Plan','Status','Start','End','Provider'].map((h) => <th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{list('subscriptions').map((row, i) => <tr key={String(row.id || i)} className="border-t border-ink-100">{['businessName','planName','status','startsAt','endsAt','provider'].map((k) => <td key={k} className="p-3"><Cell value={k.endsWith('At') ? date(row[k]) : row[k]} /></td>)}</tr>)}</tbody></table>{!list('subscriptions').length && <p className="py-8 text-center text-sm text-ink-500">No subscription records. This view is read-only until billing approval.</p>}</div>}
+            {tab === 'subscriptions' && <div>
+              {permissions.includes('subscriptions:manage') && <form onSubmit={createSubscription} className="mb-5 grid gap-3 rounded-xl border border-ink-100 bg-ink-50 p-4 md:grid-cols-2"><h3 className="font-bold md:col-span-2">Create manual subscription (no payment)</h3><input required value={newTenantId} onChange={(e) => setNewTenantId(e.target.value)} placeholder="Customer tenant ID" className="h-10 rounded-lg border border-ink-200 px-3 text-sm" /><select required value={newPlanId} onChange={(e) => setNewPlanId(e.target.value)} className="h-10 rounded-lg border border-ink-200 px-3 text-sm"><option value="">Select active plan</option>{list('plans').filter((plan) => Number(plan.active) === 1).map((plan) => <option key={String(plan.id)} value={String(plan.id)}>{String(plan.name)} · {String(plan.id)}</option>)}</select><input required minLength={5} value={newSubscriptionReason} onChange={(e) => setNewSubscriptionReason(e.target.value)} placeholder="Reason for audit (min 5 chars)" className="h-10 rounded-lg border border-ink-200 px-3 text-sm" /><button className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Create trial subscription</button></form>}
+              <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-ink-50"><tr>{['Customer','Plan','Status','Start','End','Provider','Action'].map((h) => <th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{list('subscriptions').map((row, i) => <tr key={String(row.id || i)} className="border-t border-ink-100">{['businessName','planName','status','startsAt','endsAt','provider'].map((k) => <td key={k} className="p-3"><Cell value={k.endsWith('At') ? date(row[k]) : row[k]} /></td>)}<td className="p-3">{permissions.includes('subscriptions:manage') && <button onClick={() => void updateSubscription(String(row.id))} className="text-xs font-bold text-brand-700">Change status</button>}</td></tr>)}</tbody></table>{!list('subscriptions').length && <p className="py-8 text-center text-sm text-ink-500">No subscription records yet.</p>}</div></div>}
             {tab === 'usage' && <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-ink-50"><tr>{['Tenant','Agent','Provider','Requests','Input tokens','Output tokens','Recorded cost'].map((h) => <th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{list('usage').map((row, i) => <tr key={String(row.tenantId)+i} className="border-t border-ink-100"><td className="p-3"><Cell value={row.tenantId} /></td><td className="p-3"><Cell value={row.agentSlug} /></td><td className="p-3"><Cell value={row.provider} /></td><td className="p-3"><Cell value={row.requests} /></td><td className="p-3"><Cell value={row.inputTokens} /></td><td className="p-3"><Cell value={row.outputTokens} /></td><td className="p-3"><Cell value={money(row.recordedCostMinor,row.currency)} /></td></tr>)}</tbody></table><p className="mt-4 text-xs text-ink-500">{String(data.note || 'Recorded ledger values only; missing provider costs are not estimated.')}</p></div>}
             {tab === 'logs' && <div className="space-y-3">{list('events').map((row) => <article key={String(row.id)} className="rounded-xl border border-ink-100 p-4"><div className="flex flex-wrap justify-between gap-2"><strong className="text-sm">{String(row.action)}</strong><span className="text-xs text-ink-500">{date(row.createdAt)}</span></div><p className="mt-1 text-sm text-ink-600">{String(row.resourceType)} · {String(row.resourceId || '—')} · {String(row.actorEmail)} ({String(row.actorRole)})</p><p className="mt-1 text-xs text-ink-500">{String(row.reason || '')}</p></article>)}{!list('events').length && <p className="py-8 text-center text-sm text-ink-500">No platform audit events recorded yet.</p>}</div>}
-            {tab === 'support' && <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-ink-50"><tr>{['Subject','Customer','Priority','Status','Assigned','Updated'].map((h) => <th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{list('tickets').map((row) => <tr key={String(row.id)} className="border-t border-ink-100"><td className="p-3 font-semibold"><Cell value={row.subject} /></td><td className="p-3"><Cell value={row.businessName} /></td><td className="p-3"><Cell value={row.priority} /></td><td className="p-3"><Cell value={row.status} /></td><td className="p-3"><Cell value={row.assignedAdminId} /></td><td className="p-3"><Cell value={date(row.updatedAt)} /></td></tr>)}</tbody></table>{!list('tickets').length && <p className="py-8 text-center text-sm text-ink-500">No support tickets returned.</p>}</div>}
+            {tab === 'support' && <div><form onSubmit={createTicket} className="mb-5 grid gap-3 rounded-xl border border-ink-100 bg-ink-50 p-4 md:grid-cols-[1fr_1fr_auto]"><input required minLength={4} value={newTicketSubject} onChange={(e) => setNewTicketSubject(e.target.value)} placeholder="Support issue / subject" className="h-10 rounded-lg border border-ink-200 px-3 text-sm" /><input value={newTicketTenant} onChange={(e) => setNewTicketTenant(e.target.value)} placeholder="Tenant ID (optional)" className="h-10 rounded-lg border border-ink-200 px-3 text-sm" /><button className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Create ticket</button></form><div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-ink-50"><tr>{['Subject','Customer','Priority','Status','Assigned','Updated','Action'].map((h) => <th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{list('tickets').map((row) => <tr key={String(row.id)} className="border-t border-ink-100"><td className="p-3 font-semibold"><Cell value={row.subject} /></td><td className="p-3"><Cell value={row.businessName} /></td><td className="p-3"><Cell value={row.priority} /></td><td className="p-3"><Cell value={row.status} /></td><td className="p-3"><Cell value={row.assignedAdminId} /></td><td className="p-3"><Cell value={date(row.updatedAt)} /></td><td className="p-3"><button onClick={() => void updateTicket(String(row.id))} className="text-xs font-bold text-brand-700">Update</button></td></tr>)}</tbody></table>{!list('tickets').length && <p className="py-8 text-center text-sm text-ink-500">No support tickets returned.</p>}</div></div>}
           </section>
         </div>
       </div>}
