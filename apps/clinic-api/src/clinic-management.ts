@@ -82,6 +82,34 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
  const {staff}=context;
+ if(path==="/api/clinic/message-templates"&&(method==="GET"||method==="POST")){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can manage message templates.",403);
+  if(method==="GET"){
+   const rows=await env.DB.prepare("SELECT id,channel,name,locale,purpose,body,provider_template_id AS providerTemplateId,approved,active,created_at AS createdAt,updated_at AS updatedAt FROM clinic_message_templates WHERE tenant_id=? ORDER BY updated_at DESC LIMIT 200").bind(staff.tenantId).all();
+   return reply({templates:rows.results});
+  }
+  const b=await body(req),channel=clean(b?.channel,20),name=clean(b?.name,100),locale=clean(b?.locale,20)||"en",purpose=clean(b?.purpose,20),templateBody=clean(b?.body,4000);
+  if(!["web_widget","whatsapp","email"].includes(channel)||name.length<2||!["transactional","marketing","support"].includes(purpose)||!templateBody)return fail("VALIDATION_ERROR","Valid channel, name, purpose and template body are required.",400);
+  if(channel==="whatsapp"&&purpose==="marketing"&&!b?.marketingConsentRequired)return fail("CONSENT_POLICY_REQUIRED","WhatsApp marketing templates must declare an explicit consent requirement.",400);
+  const id=makeId("ctpl");
+  try{await env.DB.prepare("INSERT INTO clinic_message_templates(id,tenant_id,channel,name,locale,purpose,body,approved,active,created_by_staff_id) VALUES(?,?,?,?,?,?,?,0,1,?)").bind(id,staff.tenantId,channel,name,locale,purpose,templateBody,staff.id).run()}catch{return fail("TEMPLATE_CONFLICT","Template could not be created; check duplicate name and migration status.",409)}
+  await audit(env,staff,"message_template.created","clinic_message_template",id);
+  return reply({created:true,id,approved:false,active:true,deliveryEnabled:false},201);
+ }
+ const templateMatch=path.match(/^\/api\/clinic\/message-templates\/([A-Za-z0-9_-]{1,100})$/);
+ if(templateMatch&&method==="PATCH"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can update message templates.",403);
+  const b=await body(req);if(typeof b?.active!=="boolean")return fail("VALIDATION_ERROR","An active boolean is required.",400);
+  const result=await env.DB.prepare("UPDATE clinic_message_templates SET active=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(b.active?1:0,staff.tenantId,templateMatch[1]).run();
+  if(!result.meta.changes)return fail("TEMPLATE_NOT_FOUND","Template not found.",404);
+  await audit(env,staff,"message_template.status_changed","clinic_message_template",templateMatch[1]);
+  return reply({updated:true,active:b.active});
+ }
+ if(path==="/api/clinic/message-delivery-logs"&&method==="GET"){
+  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can view delivery logs.",403);
+  const rows=await env.DB.prepare("SELECT id,channel,purpose,status,provider_message_id AS providerMessageId,failure_code AS failureCode,created_at AS createdAt,updated_at AS updatedAt FROM clinic_message_delivery_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200").bind(staff.tenantId).all();
+  return reply({logs:rows.results,liveDeliveryConfigured:false});
+ }
  const handoffMatch=path.match(/^\/api\/clinic\/chat\/conversations\/([A-Za-z0-9_-]{1,100})\/(handoff|claim|resolve)$/);
  if(handoffMatch&&method==="POST"){
   if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can manage handoff.",403);
