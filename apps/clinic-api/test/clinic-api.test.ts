@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
+import { listPrivateAppointments, getPrivateAppointment } from "../src/private-appointments.js";
+import type { AuthenticatedPrincipal } from "../../agent-runtime/src/identity.js";
 
 type TestDb = Awaited<ReturnType<Miniflare["getD1Database"]>>;
 type TestEnv = { DB: D1Database; APP_ENV: string };
@@ -780,6 +782,39 @@ describe("CORS, privacy and error handling", () => {
       error: { code: "BOOKING_FAILED", message: "The booking could not be completed. Please try again." },
     });
     expect(JSON.stringify(body)).not.toContain("secret disk failure");
+  });
+});
+
+describe("private appointment tenant isolation", () => {
+  it("limits doctors to assigned appointments and removes patient phone from doctor responses", async () => {
+    await db.prepare("INSERT INTO patients (id, tenant_id, name, phone) VALUES (?, ?, ?, ?)")
+      .bind("patient_private_1", "tenant_demo_1", "Fictional Patient One", "+910000000001").run();
+    await db.prepare("INSERT INTO patients (id, tenant_id, name, phone) VALUES (?, ?, ?, ?)")
+      .bind("patient_private_2", "tenant_demo_2", "Fictional Patient Two", "+910000000002").run();
+    await db.prepare(
+      "INSERT INTO appointments (id, tenant_id, slot_id, doctor_id, service_id, patient_id, source, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, 'staff', ?)",
+    ).bind("appt_private_1", "tenant_demo_1", "slot_test_future", "doctor_demo_1", "service_demo_1", "patient_private_1", "private-1").run();
+    await db.prepare(
+      "INSERT INTO appointments (id, tenant_id, slot_id, doctor_id, service_id, patient_id, source, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, 'staff', ?)",
+    ).bind("appt_private_2", "tenant_demo_2", "slot_other_future", "doctor_demo_2", "service_demo_2", "patient_private_2", "private-2").run();
+
+    const doctor: AuthenticatedPrincipal = {
+      userId: "user-doctor", tenantId: "tenant_demo_1", membershipId: "membership-doctor",
+      role: "doctor", doctorId: "doctor_demo_1", authenticated: true,
+    };
+    const admin: AuthenticatedPrincipal = {
+      userId: "user-admin", tenantId: "tenant_demo_1", membershipId: "membership-admin",
+      role: "clinic_admin", doctorId: null, authenticated: true,
+    };
+
+    const doctorRows = await listPrivateAppointments(db as unknown as D1Database, doctor);
+    expect(doctorRows.map((row) => row.id)).toEqual(["appt_private_1"]);
+    expect(doctorRows[0]).not.toHaveProperty("patientPhone");
+    await expect(getPrivateAppointment(db as unknown as D1Database, doctor, "appt_private_2")).resolves.toBeNull();
+
+    const adminRows = await listPrivateAppointments(db as unknown as D1Database, admin);
+    expect(adminRows.map((row) => row.id)).toEqual(["appt_private_1"]);
+    expect(adminRows[0]?.patientPhone).toBe("+910000000001");
   });
 });
 
