@@ -12,7 +12,7 @@ Status: **Implementation complete (7/7).** Consolidated verification, API config
 - [x] 4. Demo और trial system — synthetic, allowlisted demo sessions; random session token with only its hash stored; configurable expiry; bounded message count; daily coarse rate limits; no live patient data, model call, booking or outbound message. Frontend uses the API when configured and clearly identified scripted fallback while not connected.
 - [x] 5. Agent comparison — compare up to three catalogue concepts by category, target user, status, demo and capabilities.
 - [x] 6. Pricing plans — Core, Growth and Advanced scope levels with configurable feature/integration scope and custom quote; no compulsory fixed price or one-size-fits-all package.
-- [x] 7. Request a Custom Agent — structured enquiry form with business/agent selection, budget band, requirements, explicit consent and honeypot; API validates and stores enquiries in D1 with rate limiting. Public API exposes no lead read/list route.
+- [x] 7. Request a Custom Agent — structured enquiry form with business/agent selection, budget band, requirements, explicit consent and honeypot; API validates and stores enquiries in D1 with rate limiting. Public API exposes no lead read/list route; separate token-protected internal GET/PATCH endpoints support review status updates.
 
 ## Files implemented
 
@@ -30,7 +30,7 @@ Status: **Implementation complete (7/7).** Consolidated verification, API config
 
 The Worker has **not** been deployed. Set a real D1 database ID in `apps/marketplace-api/wrangler.toml`, apply migrations, deploy only after security review and explicit approval, then set `VITE_MARKETPLACE_API_URL` in the website build environment. Until that is done, the custom enquiry submit button remains disabled and the clinic preview uses its clearly labelled local scripted fallback.
 
-Before production use, review privacy notice and retention/deletion policy for enquiry data, configure restricted D1 access and internal lead handling, verify CORS/origin settings, and run the full security review. Do not submit patient or other sensitive data through the public custom-agent form.
+Before production use, review privacy notice and retention/deletion policy for enquiry data, configure restricted D1 access, set a 32+ character ADMIN_API_TOKEN as a Worker secret, verify CORS/origin settings, and run the full security review. Do not submit patient or other sensitive data through the public custom-agent form.
 
 ## Verification
 
