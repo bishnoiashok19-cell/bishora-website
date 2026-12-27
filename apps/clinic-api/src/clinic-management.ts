@@ -93,7 +93,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   await audit(env,staff,"staff.invited","clinic_staff_invitation",inviteId);
   return reply({created:true,invitationToken:token,expiresInDays:7,delivery:"manual_until_email_provider_is_configured"},201);
  }
- const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules|appointments|patients)$/);
+ const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules(?:\\/(?:generate|exceptions))?|appointments|patients)$/);
  if(!clinicMatch)return fail("NOT_FOUND","Clinic route not found.",404);
  const resource=clinicMatch[1];
  if(resource==="profile"&&method==="GET"){
