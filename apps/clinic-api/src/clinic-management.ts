@@ -110,6 +110,58 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const rows=await env.DB.prepare("SELECT id,channel,purpose,status,provider_message_id AS providerMessageId,failure_code AS failureCode,created_at AS createdAt,updated_at AS updatedAt FROM clinic_message_delivery_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200").bind(staff.tenantId).all();
   return reply({logs:rows.results,liveDeliveryConfigured:false});
  }
+ // Channel consent and outbound queue: clinic staff identity and tenant are server-derived.
+ if(path==="/api/clinic/channel-consents"&&(method==="GET"||method==="POST")){
+  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can manage channel consent.",403);
+  if(method==="GET"){
+   const rows=await env.DB.prepare("SELECT channel,recipient_hash AS recipientHash,transactional_allowed AS transactionalAllowed,marketing_allowed AS marketingAllowed,captured_at AS capturedAt,source,revoked_at AS revokedAt FROM clinic_channel_consents WHERE tenant_id=? ORDER BY captured_at DESC LIMIT 200").bind(staff.tenantId).all();
+   return reply({consents:rows.results});
+  }
+  const b=await body(req),channel=clean(b?.channel,20),recipient=clean(b?.recipient,254),source=clean(b?.source,30)||"staff_record";
+  const transactional=b?.transactionalAllowed===true,marketing=b?.marketingAllowed===true;
+  if(!["email","whatsapp"].includes(channel)||!["web_form","provider_opt_in","staff_record"].includes(source)||(!transactional&&!marketing))return fail("VALIDATION_ERROR","Choose a valid channel and at least one explicit consent purpose.",400);
+  if(channel==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return fail("INVALID_RECIPIENT","Enter a valid email address.",400);
+  if(channel==="whatsapp"&&!/^\+?[1-9][0-9]{6,14}$/.test(recipient))return fail("INVALID_RECIPIENT","Enter a phone number in international format.",400);
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(recipient.trim().toLowerCase()));
+  const recipientHash=[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,"0")).join("");
+  await env.DB.prepare("INSERT INTO clinic_channel_consents(tenant_id,recipient_hash,channel,transactional_allowed,marketing_allowed,captured_at,source,revoked_at) VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(tenant_id,recipient_hash,channel) DO UPDATE SET transactional_allowed=excluded.transactional_allowed,marketing_allowed=excluded.marketing_allowed,captured_at=excluded.captured_at,source=excluded.source,revoked_at=NULL")
+   .bind(staff.tenantId,recipientHash,channel,transactional?1:0,marketing?1:0,new Date().toISOString(),source).run();
+  await audit(env,staff,"channel.consent.recorded","channel_consent",recipientHash.slice(0,24));
+  return reply({saved:true,channel,transactionalAllowed:transactional,marketingAllowed:marketing},201);
+ }
+ const consentRevoke=path.match(/^\/api\/clinic\/channel-consents\/([a-f0-9]{64})\/(revoke)$/);
+ if(consentRevoke&&method==="POST"){
+  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can revoke channel consent.",403);
+  const result=await env.DB.prepare("UPDATE clinic_channel_consents SET transactional_allowed=0,marketing_allowed=0,revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND recipient_hash=?").bind(staff.tenantId,consentRevoke[1]).run();
+  if(!result.meta.changes)return fail("CONSENT_NOT_FOUND","Consent record not found.",404);
+  await env.DB.prepare("UPDATE clinic_message_outbox SET status='cancelled',last_error_code='CONSENT_REVOKED',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND status='queued' AND channel IN (SELECT channel FROM clinic_channel_consents WHERE tenant_id=? AND recipient_hash=?)").bind(staff.tenantId,staff.tenantId,consentRevoke[1]).run();
+  await audit(env,staff,"channel.consent.revoked","channel_consent",consentRevoke[1].slice(0,24));
+  return reply({revoked:true});
+ }
+ if(path==="/api/clinic/message-outbox"&&method==="POST"){
+  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can enqueue outbound messages.",403);
+  const b=await body(req),channel=clean(b?.channel,20),purpose=clean(b?.purpose,20),recipient=clean(b?.recipient,254),templateId=clean(b?.templateId,100),idempotencyKey=clean(b?.idempotencyKey,120);
+  const payload=b?.payload&&typeof b.payload==="object"&&!Array.isArray(b.payload)?b.payload as Record<string,unknown>:null;
+  if(!["email","whatsapp"].includes(channel)||!["transactional","marketing","support"].includes(purpose)||!recipient||!idempotencyKey||!/^[A-Za-z0-9_-]{12,120}$/.test(idempotencyKey)||!payload)return fail("VALIDATION_ERROR","Valid channel, purpose, recipient, idempotencyKey and payload are required.",400);
+  if(JSON.stringify(payload).length>7000)return fail("PAYLOAD_TOO_LARGE","Message payload is too large.",413);
+  if(channel==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return fail("INVALID_RECIPIENT","Enter a valid email address.",400);
+  if(channel==="whatsapp"&&!/^\+?[1-9][0-9]{6,14}$/.test(recipient))return fail("INVALID_RECIPIENT","Enter a phone number in international format.",400);
+  const template=await env.DB.prepare("SELECT id,channel,purpose,approved,active FROM clinic_message_templates WHERE tenant_id=? AND id=?").bind(staff.tenantId,templateId).first<{id:string;channel:string;purpose:string;approved:number;active:number}>();
+  if(!template||template.channel!==channel||template.purpose!==purpose||template.active!==1||(channel==="whatsapp"&&template.approved!==1))return fail("TEMPLATE_NOT_SENDABLE","An active tenant-owned matching template is required; WhatsApp templates must be provider-approved.",409);
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(recipient.trim().toLowerCase()));
+  const recipientHash=[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,"0")).join("");
+  const consent=await env.DB.prepare("SELECT transactional_allowed,marketing_allowed,revoked_at FROM clinic_channel_consents WHERE tenant_id=? AND recipient_hash=? AND channel=?").bind(staff.tenantId,recipientHash,channel).first<{transactional_allowed:number;marketing_allowed:number;revoked_at:string|null}>();
+  if(!consent||consent.revoked_at||(purpose==="marketing"?consent.marketing_allowed!==1:consent.transactional_allowed!==1))return fail("CONSENT_REQUIRED","A current, purpose-matched recipient consent is required.",403);
+  const outboxId=makeId("msg"),logId=makeId("mdel");
+  try{
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO clinic_message_outbox(id,tenant_id,channel,purpose,recipient_ref,template_id,payload_json,idempotency_key) VALUES(?,?,?,?,?,?,?,?)").bind(outboxId,staff.tenantId,channel,purpose,recipient,templateId,JSON.stringify(payload),idempotencyKey),
+    env.DB.prepare("INSERT INTO clinic_message_delivery_logs(id,tenant_id,template_id,channel,purpose,status,idempotency_key) VALUES(?,?,?,?,?,'queued',?)").bind(logId,staff.tenantId,templateId,channel,purpose,idempotencyKey)
+   ]);
+  }catch{return fail("IDEMPOTENCY_CONFLICT","This idempotency key has already been used or the outbox schema is not applied.",409)}
+  await audit(env,staff,"message.outbox.queued","clinic_message_outbox",outboxId);
+  return reply({queued:true,messageId:outboxId,status:"queued",delivery:"scheduled_worker"},202);
+ }
  const handoffMatch=path.match(/^\/api\/clinic\/chat\/conversations\/([A-Za-z0-9_-]{1,100})\/(handoff|claim|resolve)$/);
  if(handoffMatch&&method==="POST"){
   if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can manage handoff.",403);
