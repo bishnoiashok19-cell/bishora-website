@@ -1,6 +1,6 @@
 # Phase 6 — Clinic AI Agent Progress
 
-Status: IN PROGRESS — initial repository audit recorded; implementation work has not yet been completed or verified.
+Status: IN PROGRESS — initial clinic operations database schema committed; authenticated APIs, dashboards and workflow integrations remain.
 
 ## Canonical Phase 6 checklist (preserved from the owner's roadmap image)
 
@@ -62,6 +62,22 @@ The audit is based on the current branch source files. “Existing foundation”
 10. Agent Runtime integration, allow-listed clinic tools, confirmation gates, conversation history and human handoff.
 11. Consolidated verification and security review after all phases, then separate release approval.
 
+## Phase 6 implementation update — first foundation
+
+Added `apps/clinic-api/migrations/0003_clinic_operations.sql` with:
+
+- Clinic profile settings and booking enablement flag.
+- Clinic staff identity subject and role model (`clinic_admin`, `doctor`, `receptionist`) with tenant-scoped membership.
+- Recurring doctor schedule rules and dated schedule exceptions.
+- Appointment status and reschedule history.
+- Private patient-record object references (not clinical note bodies).
+- Appointment notification outbox (inert until a separately approved delivery worker exists).
+- Clinic audit events.
+
+Added a tenant-scoped unique appointment index required by the new composite foreign keys. Updated the Clinic API README to describe the migration and clearly state that these tables are not yet protected by authenticated management APIs.
+
+**Not complete:** migration has not been applied or tested; no authenticated routes, clinic onboarding UI, role dashboards, schedule generator, appointment cancel/reschedule API, notifications provider, knowledge retrieval or AI assistant integration has been implemented yet.
+
 ## Current verification state
 
-No Phase 6 tests, typechecks, builds, migrations, live integrations or deployments have been run as part of this initial audit. Existing code findings above are source inspection only.
+No Phase 6 tests, typechecks, builds, local/remote migrations, live integrations or deployments have been run. Migration 0003 is committed as source only and remains unapplied/unverified.
