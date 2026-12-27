@@ -9,6 +9,7 @@ type TestEnv = { DB: D1Database; APP_ENV: string };
 const MIGRATION_SQL = [
   readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8"),
   readFileSync(new URL("../migrations/0002_harden_booking_guards.sql", import.meta.url), "utf8"),
+  readFileSync(new URL("../migrations/0003_identity_memberships_audit.sql", import.meta.url), "utf8"),
 ];
 const SEED_SQL = readFileSync(new URL("../seed/demo.sql", import.meta.url), "utf8");
 
@@ -111,7 +112,7 @@ let db: TestDb;
 let env: TestEnv;
 
 async function resetData(): Promise<void> {
-  const cleanup = ["appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
+  const cleanup = ["audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
     .map((table) => db.prepare(`DELETE FROM ${table}`));
   const seed = SEED_STATEMENTS.map((statement) => db.prepare(statement));
   await db.batch([
@@ -803,6 +804,15 @@ describe("migrations and demo seed", () => {
 
     const foreignKeys = await db.prepare("PRAGMA foreign_keys").first<{ foreign_keys: number }>();
     expect(foreignKeys?.foreign_keys).toBe(1);
+
+    const identityObjects = await db.prepare(
+      "SELECT type, name FROM sqlite_master WHERE name IN ('users','tenant_memberships','auth_sessions','audit_events','audit_events_no_update','audit_events_no_delete','idx_memberships_user_status','idx_auth_sessions_membership_expiry','idx_audit_tenant_created') ORDER BY type, name",
+    ).all<{ type: string; name: string }>();
+    expect(identityObjects.results.map((item) => item.name)).toEqual([
+      "audit_events", "audit_events_no_delete", "audit_events_no_update",
+      "auth_sessions", "idx_audit_tenant_created", "idx_auth_sessions_membership_expiry",
+      "idx_memberships_user_status", "tenant_memberships", "users",
+    ]);
 
     const tenant = await db.prepare("SELECT id, slug, name, timezone, status FROM tenants WHERE id = 'tenant_demo_1'")
       .first<Record<string, unknown>>();
