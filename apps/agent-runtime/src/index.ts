@@ -80,6 +80,7 @@ export interface ModelMessage {
   readonly role: "system" | "user" | "assistant" | "tool";
   readonly content: string;
   readonly toolCallId?: string;
+  readonly name?: string;
   readonly toolCalls?: readonly ModelToolCall[];
 }
 
@@ -286,34 +287,66 @@ export async function runAgent(
   const controller = new AbortController();
   const timeoutHandle = setTimeout(() => controller.abort("model_timeout"), timeoutMs);
   try {
-    const response = await Promise.race([dependencies.model.generate({
-      modelKey: dependencies.modelKey,
-      messages: [
-        { role: "system", content: systemInstruction },
-        ...(dependencies.priorMessages ?? []).slice(-20),
-        { role: "user", content: text },
-      ],
-      maxOutputTokens: dependencies.maxOutputTokens ?? dependencies.config.maxOutputTokens,
-      timeoutMs,
-      ...(dependencies.temperature !== undefined ? { temperature: dependencies.temperature } : {}),
-      signal: controller.signal,
-    }), new Promise<never>((_, reject) => {
-      controller.signal.addEventListener(
-        "abort",
-        () => reject(new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE")),
-        { once: true },
-      );
-    })]);
-    if (controller.signal.aborted) {
-      throw new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE");
+    const messages: ModelMessage[] = [
+      { role: "system", content: systemInstruction },
+      ...(dependencies.priorMessages ?? []).slice(-20),
+      { role: "user", content: text },
+    ];
+    const availableTools = dependencies.config.featureFlags.toolExecution
+      ? dependencies.tools.listForAgent(agent, session.principal.role)
+      : [];
+    let response: ModelResponse | undefined;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let totalTokens = 0;
+    let toolRounds = 0;
+    let toolExecutions = 0;
+    while (toolRounds <= 4) {
+      response = await Promise.race([dependencies.model.generate({
+        modelKey: dependencies.modelKey,
+        messages,
+        maxOutputTokens: dependencies.maxOutputTokens ?? dependencies.config.maxOutputTokens,
+        timeoutMs,
+        ...(dependencies.temperature !== undefined ? { temperature: dependencies.temperature } : {}),
+        ...(availableTools.length ? { tools: availableTools } : {}),
+        signal: controller.signal,
+      }), new Promise<never>((_, reject) => {
+        controller.signal.addEventListener(
+          "abort",
+          () => reject(new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE")),
+          { once: true },
+        );
+      })]);
+      if (controller.signal.aborted) throw new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE");
+      if (response.finishReason === "error") throw new AgentRuntimeError("Model provider returned an error.", "MODEL_UNAVAILABLE");
+      if (response.usage) {
+        inputTokens += response.usage.inputTokens;
+        outputTokens += response.usage.outputTokens;
+        totalTokens += response.usage.totalTokens;
+      }
+      if (!response.toolCalls?.length) break;
+      if (!availableTools.length || toolRounds === 4 || toolExecutions + response.toolCalls.length > 8) {
+        throw new AgentRuntimeError("Tool-call limit or permission policy was exceeded.", "TOOL_NOT_ALLOWED");
+      }
+      messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls });
+      for (const call of response.toolCalls) {
+        const result = await dependencies.tools.execute(
+          session, agent, call.name, call.arguments,
+          { timeoutMs: dependencies.config.toolTimeoutMs, featureFlags: dependencies.config.featureFlags },
+        );
+        messages.push({
+          role: "tool", toolCallId: call.id, name: call.name,
+          content: JSON.stringify(result).slice(0, 8_000),
+        });
+        toolExecutions += 1;
+      }
+      toolRounds += 1;
     }
-    if (response.finishReason === "error") {
-      throw new AgentRuntimeError("Model provider returned an error.", "MODEL_UNAVAILABLE");
-    }
+    if (!response) throw new AgentRuntimeError("Model provider returned no response.", "MODEL_UNAVAILABLE");
     return {
       text: response.text,
       handoffRequired: response.finishReason === "refusal",
-      ...(response.usage ? { usage: response.usage } : {}),
+      ...(inputTokens || outputTokens ? { usage: { inputTokens, outputTokens, totalTokens } } : {}),
     };
   } catch (cause) {
     if (cause instanceof AgentRuntimeError) throw cause;
