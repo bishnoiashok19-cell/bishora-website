@@ -25,7 +25,7 @@ export async function handleProviderWebhook(request:Request,env:WebhookEnv):Prom
   .bind("evt_"+eventHash.slice(0,40),channel,eventHash).run();
  if((inserted.meta?.changes??0)!==1)return json({accepted:true,duplicate:true});
  const update=await env.DB.prepare("UPDATE clinic_message_outbox SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel=? AND provider_message_id=? AND status IN ('sent','delivered')")
-  .bind(status,channel,providerMessageId).run();
+  .bind(status==="read"?"delivered":status==="undeliverable"?"failed":status,channel,providerMessageId).run();
  await env.DB.prepare("UPDATE clinic_message_delivery_logs SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel=? AND provider_message_id=?")
   .bind(status,channel,providerMessageId).run();
  return json({accepted:true,matched: update.meta?.changes??0});
