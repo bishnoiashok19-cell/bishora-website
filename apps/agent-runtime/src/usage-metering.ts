@@ -12,7 +12,9 @@ export function estimateCostMicros(inputTokens: number, outputTokens: number, pr
   for (const value of [inputTokens, outputTokens, pricing.inputMicrosPerMillion, pricing.outputMicrosPerMillion]) {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error("Usage and pricing values must be non-negative safe integers.");
   }
-  return Math.ceil((inputTokens * pricing.inputMicrosPerMillion + outputTokens * pricing.outputMicrosPerMillion) / 1_000_000);
+  const numerator = inputTokens * pricing.inputMicrosPerMillion + outputTokens * pricing.outputMicrosPerMillion;
+  if (!Number.isSafeInteger(numerator)) throw new Error("Estimated model cost exceeds the safe accounting range.");
+  return Math.ceil(numerator / 1_000_000);
 }
 export class UsageMeter {
   constructor(private readonly repository: UsageRepository) {}
