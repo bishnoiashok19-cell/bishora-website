@@ -101,7 +101,7 @@ Status: IN PROGRESS — backend control-plane foundations and an initial Admin D
 
 ### Still incomplete within Phase 5
 - Tenant detail view and lifecycle/support profile actions (directory/search is implemented only).
-- Secure initial super-admin provisioning procedure and operational runbook.
+- Execute the secure initial super-admin provisioning procedure in the controlled D1 environment (runbook is documented; actual provisioning waits for verified Firebase UID and explicit approval).
 - Support ticket assignment UI and internal notes; ticket create/status/priority API is implemented.
 - Subscription entitlement enforcement into customer agent access and plan editing; manual subscription records/status changes are implemented, but no payment integration.
 - Operational error-event ingestion pipeline and severity/time filters.
