@@ -5,6 +5,8 @@ interface Env {
   DB: D1Database;
   APP_ENV: string;
   FIREBASE_PROJECT_ID?: string;
+  OPENAI_API_KEY?: string;
+  OPENAI_MODEL?: string;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -255,5 +257,20 @@ export default {
       statusText: response.statusText,
       headers,
     });
+  },
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil((async () => {
+      // Expired visitor sessions are retained only for the tenant-configured
+      // retention period; deleting the parent cascades to transcript messages.
+      await env.DB.prepare(`
+        DELETE FROM clinic_chat_sessions
+        WHERE tenant_id IN (SELECT id FROM tenants)
+          AND COALESCE(last_message_at, created_at) < strftime(
+            '%Y-%m-%dT%H:%M:%fZ','now',
+            '-' || (SELECT chat_retention_days FROM tenants WHERE id=clinic_chat_sessions.tenant_id) || ' days'
+          )
+      `).run();
+      await env.DB.prepare("DELETE FROM clinic_chat_rate_limits WHERE window_started_at < unixepoch() - 86400").run();
+    })());
   },
 };
