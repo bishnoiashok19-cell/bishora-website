@@ -129,3 +129,10 @@ Source changes added on `feat/bishora-agent-app`:
 - AI Appointment Assistant, model-provider connection, persistent conversation flow, explicit booking confirmation and human handoff are not yet integrated.
 - Notification outbox exists, but a scheduled sender/worker and approved SMS/WhatsApp/email provider adapter are not connected.
 - No tests, typechecks, builds, migrations, deployments or live integrations have been run. All changes remain unverified source.
+
+
+## Additional implementation foundations
+
+- Added `apps/clinic-api/src/clinic-agent-policy.ts`: provider-neutral clinic assistant system-prompt builder. It constrains responses to supplied clinic-approved context, prohibits diagnosis/prescribing/medical triage, requires explicit action confirmation before booking changes, and directs urgent cases to emergency services/human staff. It is not yet wired to an LLM or appointment tools.
+- Added `apps/clinic-api/src/notification-delivery.ts`: provider-neutral notification adapter contract with channel enablement defaulting to disabled and idempotency-key forwarding. No concrete provider adapter, scheduled worker, or delivery is configured.
+- These modules are source foundations only; they do not complete AI assistant or notification delivery integration.
