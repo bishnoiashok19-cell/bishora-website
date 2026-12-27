@@ -1,6 +1,6 @@
 # Phase 7 — Communication Channels Progress
 
-Status: IN PROGRESS — provider-neutral channel contracts added; no channel is connected to a live provider and no checklist item is complete yet.
+Status: IN PROGRESS — website chat widget source and anonymous clinic chat API foundation added. No live AI response, staff inbox, email sender or WhatsApp provider is connected. No checklist item is complete end-to-end.
 
 ## Canonical Phase 7 checklist
 
@@ -29,13 +29,23 @@ Added `apps/agent-runtime/src/channels.ts` with:
 - Fail-closed consent helper: missing or revoked consent blocks sending.
 - Verified webhook envelope contract; provider events must be signature-verified before use.
 
-This is a type/policy foundation only. It does not create database records, expose API routes, send messages, render a website widget or connect a provider.
+This is a type/policy foundation only. The following implementation has since been added for the website widget; provider channels remain disconnected.
+
+### Website chat widget source implementation added
+
+- `apps/clinic-api/migrations/0007_public_chat_widget.sql`: tenant-scoped chat sessions/messages and rate-limit counters.
+- `apps/clinic-api/src/public-chat.ts`: public clinic session issuance, high-entropy bearer token (only token hash persisted), strict origin allowlist, 24-hour expiry, message-size validation and rate limiting (session creation and per-session message windows).
+- `apps/clinic-api/src/index.ts`: mounts public chat handler before clinic API routing.
+- `src/components/ClinicChatWidget.tsx`: responsive, keyboard-accessible widget with explicit disclosure that AI replies and staff handoff are not enabled.
+- `src/pages/ClinicAgent.tsx`: mounts widget only when `VITE_CLINIC_API_URL` and `VITE_CLINIC_CHAT_SLUG` are configured.
+
+This stores visitor messages only. There is no staff inbox/reply endpoint yet, no AI response, and no notification. Do not configure this as a live customer-support channel until the staff inbox and retention/deletion controls are implemented and verified.
 
 ## Task-by-task status
 
 | # | Roadmap task | Current status | Remaining |
 |---|---|---|---|
-| 1 | Website chat widget | Not implemented | Responsive accessible widget, anonymous session issuance, rate limiting, secure message API, runtime connection, abuse controls and privacy notice |
+| 1 | Website chat widget | Partial source implementation | Staff inbox/replies, session transcript retrieval, abuse controls beyond basic rate limits, privacy/retention/deletion, runtime integration and verification |
 | 2 | WhatsApp Business integration | Not implemented | Official Meta WhatsApp Business Platform onboarding, business verification, approved templates, webhook signature verification, opt-in/opt-out, provider adapter and credentials |
 | 3 | Email notifications | Not implemented | Provider-neutral email adapter, verified sender/domain, templates, consent/preferences, retries and delivery webhooks |
 | 4 | Human support handoff | Contract foundation only | Persistent handoff queue, staff assignment/claim/resolve APIs, workspace UI, permissions, audit and conversation pause/resume rules |
@@ -66,9 +76,16 @@ This is a type/policy foundation only. It does not create database records, expo
 6. Official WhatsApp Business Platform adapter/webhooks in mock mode first; live setup only after Meta account, approved templates, opt-in and owner approval.
 7. Consolidated tests, security review and staging pilot after implementation is ready.
 
+## Configuration needed for local/non-production use
+
+- `VITE_CLINIC_API_URL` — Clinic API Worker base URL.
+- `VITE_CLINIC_CHAT_SLUG` — active clinic slug; widget remains hidden if absent.
+- Apply migration `0007_public_chat_widget.sql` only to a disposable/local database during the later consolidated migration window. It has not been applied.
+- The API origin allowlist currently permits `https://bishora.com`, `https://www.bishora.com` and `http://localhost:5173`; any additional origin requires an explicit reviewed code/config change.
+
 ## Verification and operational restrictions
 
-- No tests, typechecks, builds, migrations or deployments have been run for Phase 7.
+- No tests, typechecks, builds, migrations or deployments have been run for Phase 7. Migration 0007 is source only.
 - Do not run tests/build/typecheck/migrations until Phase 7 implementation is complete and the owner authorizes the consolidated verification stage, consistent with the existing instruction.
 - No real outbound messages, live provider calls, paid resources, production secrets, remote migrations or production deployment.
 - Work only on `feat/bishora-agent-app`; never edit/commit/merge/deploy from `main`.
