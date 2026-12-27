@@ -73,6 +73,8 @@ export interface ModelRequest {
   readonly messages: readonly ModelMessage[];
   readonly maxOutputTokens: number;
   readonly timeoutMs: number;
+  /** Host-controlled cancellation; providers must stop network work when aborted. */
+  readonly signal?: AbortSignal;
 }
 
 export interface ModelResponse {
@@ -93,7 +95,7 @@ export interface ToolDefinition {
   readonly allowedRoles: readonly AgentRole[];
   readonly risk: "read" | "write" | "external_side_effect";
   readonly inputValidator: (input: unknown) => input is JsonValue;
-  readonly execute: (context: AgentSession, input: JsonValue) => Promise<JsonValue>;
+  readonly execute: (context: AgentSession, input: JsonValue, signal: AbortSignal) => Promise<JsonValue>;
 }
 
 export class AgentRuntimeError extends Error {
@@ -184,19 +186,17 @@ export class ToolRegistry {
     }
 
     const timeoutMs = Math.min(Math.max(options.timeoutMs ?? 5_000, 100), 30_000);
-    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    const timeoutHandle = setTimeout(() => controller.abort("tool_timeout"), timeoutMs);
     try {
-      return await Promise.race([
-        tool.execute(session, input),
-        new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(
-            () => reject(new AgentRuntimeError("Tool execution timed out.", "TOOL_TIMEOUT")),
-            timeoutMs,
-          );
-        }),
-      ]);
+      return await tool.execute(session, input, controller.signal);
+    } catch (cause) {
+      if (controller.signal.aborted) {
+        throw new AgentRuntimeError("Tool execution timed out or was cancelled.", "TOOL_TIMEOUT");
+      }
+      throw cause;
     } finally {
-      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+      clearTimeout(timeoutHandle);
     }
   }
 }
@@ -237,6 +237,9 @@ export async function runAgent(
   }
 
   const systemInstruction = await dependencies.buildSystemInstruction(agent, session);
+  const timeoutMs = Math.min(Math.max(dependencies.timeoutMs ?? 15_000, 500), 60_000);
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort("model_timeout"), timeoutMs);
   try {
     const response = await dependencies.model.generate({
       modelKey: dependencies.modelKey,
@@ -245,8 +248,12 @@ export async function runAgent(
         { role: "user", content: text },
       ],
       maxOutputTokens: dependencies.maxOutputTokens ?? 600,
-      timeoutMs: dependencies.timeoutMs ?? 15_000,
+      timeoutMs,
+      signal: controller.signal,
     });
+    if (controller.signal.aborted) {
+      throw new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE");
+    }
     if (response.finishReason === "error") {
       throw new AgentRuntimeError("Model provider returned an error.", "MODEL_UNAVAILABLE");
     }
@@ -256,6 +263,11 @@ export async function runAgent(
     };
   } catch (cause) {
     if (cause instanceof AgentRuntimeError) throw cause;
+    if (controller.signal.aborted) {
+      throw new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE");
+    }
     throw new AgentRuntimeError("Model provider is temporarily unavailable.", "MODEL_UNAVAILABLE");
+  } finally {
+    clearTimeout(timeoutHandle);
   }
 }
