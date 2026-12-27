@@ -1,38 +1,10 @@
 # BISHORA Clinic API
 
-A provider-light API foundation for the Clinic Agent. This service is separate from the existing static marketing website.
+Cloudflare Workers + D1 API for the BISHORA Clinic AI Agent. This is a development foundation, not a production-ready medical system.
 
-## Current scope
+## Implemented API surface
 
-- Health check endpoint.
-- Public clinic profile, active doctor and service listings.
-- Open, future slot lookup.
-- Appointment booking with database-enforced slot reservation and idempotency.
-- Phase 6 clinic operations schema foundation: clinic profile, clinic staff roles, recurring doctor schedule rules, schedule exceptions, appointment status/reschedule history, patient record references, notification outbox and clinic audit events.
-- Fictional demo seed data only.
-
-The Phase 6 schema is a data-model foundation only. It does not yet expose authenticated clinic-management APIs, dashboards, notification delivery or a connected AI appointment assistant. Do not treat the new tables as permission enforcement until server-side authentication and authorization routes are implemented.
-
-## Runtime
-
-Cloudflare Workers + D1 (SQLite). The Worker uses the native Workers runtime and D1 binding. No paid AI provider or API key is required for the current API foundation.
-
-Local tooling requires Node.js 22.19 or newer and npm.
-
-## Local setup
-
-1. From this directory run `npm install`.
-2. Run `npm run typecheck`.
-3. Run `npm test`.
-4. For local Worker development, run `npx wrangler d1 create bishora-clinic-db` and copy the returned `database_id` into `wrangler.toml`, then run `npm run migrate:local` and `npm run seed:local`.
-5. Run `npm run dev`.
-
-`wrangler.toml` currently contains a placeholder `database_id`. Tests do not need a Cloudflare account, remote database or API key.
-
-For a remote database, apply migrations with `--remote` only after reviewing the target account/database. Do not run remote migrations or deploy as part of local testing.
-
-## Routes
-
+### Public patient booking (no staff login)
 - `GET /health`
 - `GET /api/public/clinics/:slug`
 - `GET /api/public/clinics/:slug/doctors`
@@ -40,40 +12,56 @@ For a remote database, apply migrations with `--remote` only after reviewing the
 - `GET /api/public/clinics/:slug/slots?doctorId=...&serviceId=...`
 - `POST /api/public/clinics/:slug/appointments`
 
+Public appointment creation is rejected while the clinic's `booking_enabled` setting is false. Existing demo tenants without a clinic profile retain the legacy default for compatibility.
+
+### Authenticated clinic workspace
+All authenticated routes require a Firebase ID token in `Authorization: Bearer <token>`. The server verifies the RS256 signature against Google's Secure Token JWKs, checks issuer, audience, expiry and verified email, then derives clinic staff identity from the verified Firebase UID. Tenant selection uses `X-Bishora-Tenant` or `tenantId`; every query is tenant-scoped.
+
+- `POST /api/clinic/onboarding` — create clinic tenant, profile and first clinic admin from the verified identity. Online booking starts disabled.
+- `GET /api/clinic/session` — list clinics and staff roles for the verified identity.
+- `GET /api/clinic/profile`, `PATCH /api/clinic/profile` — view/update clinic details and booking enablement (admin only for writes).
+- `GET /api/clinic/doctors`, `POST /api/clinic/doctors`, `PATCH /api/clinic/doctors` — doctor directory (admin writes).
+- `GET /api/clinic/services`, `POST /api/clinic/services`, `PATCH /api/clinic/services` — services and fee management (admin writes; fee values are minor units, e.g. ₹500 = 50000).
+- `GET /api/clinic/schedules`, `POST /api/clinic/schedules`, `PATCH /api/clinic/schedules` — recurring local-time schedule rules (clinic admin or linked doctor).
+- `GET /api/clinic/appointments`, `PATCH /api/clinic/appointments` — scoped appointment list and cancel/complete/no-show status changes.
+- `GET /api/clinic/patients?patientId=...` — restricted patient lookup; doctors can only view patients with an appointment assigned to their linked doctor profile.
+- `POST /api/clinic/staff/invitations` — admin issues a seven-day invitation for doctor/receptionist; doctor invite must be linked to an existing doctor profile.
+- `POST /api/clinic/staff/invitations/accept` — invitee accepts using verified matching Firebase email and one-time token.
+
+The invitation token is returned to the admin for secure manual delivery because no email provider is configured. The clinic dashboard is available at `/clinic-workspace`; it contains role-aware clinic operations views for clinic admin, doctor and receptionist. Doctor/receptionist access requires an admin invitation.
+
+## Environment and local setup
+
+Required:
+- `FIREBASE_PROJECT_ID` — Firebase project ID used to verify ID tokens. Configure as a non-secret Wrangler var in the target environment; do not leave the placeholder value.
+- `VITE_FIREBASE_API_KEY` — frontend Firebase Authentication Web API key.
+- `VITE_CLINIC_API_URL` — frontend URL of this Clinic API Worker.
+- D1 `DB` binding and a real database ID in `wrangler.toml`.
+
+`wrangler.toml` contains placeholders. Do not deploy until the correct Firebase project, D1 database, CORS origins, secrets and security settings are reviewed and approved.
+
+The user previously requested that all tests, typechecks, builds and migrations be deferred until one consolidated verification stage. Do not run them before that approval. No remote migrations or production deploys are part of the current work.
+
 ## Database migrations
 
-- `0001_initial.sql`: tenant, doctors, services, slots, patients and appointments.
+- `0001_initial.sql`: tenants, doctors, services, slots, patients and appointments.
 - `0002_harden_booking_guards.sql`: tenant-scoped slot uniqueness and active-slot booking guard.
-- `0003_clinic_operations.sql`: clinic profile/staff, recurring schedules, schedule exceptions, appointment status and reschedule history, patient-record object references, notification outbox and clinic audit events.
+- `0003_clinic_operations.sql`: clinic profile/staff, recurring schedule rules, schedule exceptions, appointment status/reschedule history, private patient-record references, notification outbox and audit events.
+- `0004_clinic_staff_invitations.sql`: expiring, one-time hashed staff invitations.
 
-Migration 0003 adds schema only. The API does not yet expose management endpoints for these tables. The `clinic_staff.identity_subject` value must be populated only from a verified identity provider subject; never accept it as a trusted identity from a client request.
+Migrations are committed as source only and have not been applied in this work.
 
-## Booking body
+## Important limitations still open
 
-```json
-{
-  "slotId": "slot_demo_1",
-  "serviceId": "service_demo_1",
-  "doctorId": "doctor_demo_1",
-  "patient": {
-    "name": "Demo Patient",
-    "phone": "+910000000000"
-  },
-  "idempotencyKey": "unique-client-generated-key"
-}
-```
+- Schedule rules are stored and displayed, but there is no timezone-safe slot-generation worker yet. Existing booking still relies on pre-created slots.
+- Appointment cancellation is available. Atomic rescheduling is not yet safe/complete and must not be treated as available.
+- No appointment reminder/confirmation delivery worker or approved email/SMS/official WhatsApp provider is connected. Outbox is currently a schema foundation.
+- Patient lookup is implemented, but secure patient-document upload/download and a full record lifecycle are not.
+- No malware scanning, text extraction, chunking, embeddings, vector retrieval or clinic Knowledge Base UI is connected.
+- No AI appointment assistant model adapter, tools, conversation persistence, consent/confirmation flow or human handoff integration is connected.
+- No production rate limiting, abuse protection, privacy/retention/deletion workflows, encryption-at-rest design review or independent security review has been completed.
+- The current clinic dashboard is a first operations UI, not a complete polished product or verified production system.
 
-Only fictional demo data should be used in examples, tests and local fixtures.
+## Clinical safety
 
-## Security and clinical safety
-
-- Existing public routes are not authenticated. CORS is not an authentication control.
-- New staff, patient-record, notification and audit tables do not by themselves provide access control. Protected routes must validate Firebase identity server-side and check active clinic membership and role on every request.
-- Do not return patient details to public endpoints. Patient records should be stored as private object references; clinical file contents must not be placed in logs or public responses.
-- Notification outbox records are inert until a separately approved delivery worker/provider is configured. No real messages are sent by this migration.
-- The assistant must not diagnose, prescribe or replace clinical judgement. Uncertain or urgent requests must be handed to qualified clinic staff or appropriate urgent care.
-- No real patient data, live integrations, remote migrations or production deployments are part of this work.
-
-## Verification state
-
-Phase 6 work is in progress. Per the owner's instruction, tests, typechecks, builds and migrations are deferred to one consolidated verification stage after implementation phases are complete.
+The assistant must not diagnose, prescribe or replace clinical judgement. Urgent or uncertain requests must be directed to qualified clinic staff or appropriate urgent care. Use fictional data only during development; do not put real patient information in logs, demo data or test fixtures.
