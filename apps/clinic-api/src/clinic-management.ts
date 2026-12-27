@@ -49,6 +49,19 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   ]);
   return reply({created:true,tenantId,slug,bookingEnabled:false},201);
  }
+ if(path==="/api/clinic/staff/invitations/accept"&&method==="POST"){
+  const claims=await verify(req,env);if(!claims)return fail("AUTH_REQUIRED","Verified Firebase sign-in is required.",401);
+  const b=await body(req),token=clean(b?.token,128);if(!/^[a-f0-9]{64}$/.test(token))return fail("INVALID_INVITATION","Invitation token is invalid.",400);
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)),hash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const invite=await env.DB.prepare("SELECT id,tenant_id AS tenantId,email,role,doctor_id AS doctorId,expires_at AS expiresAt FROM clinic_staff_invitations WHERE token_hash=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(hash).first<{id:string;tenantId:string;email:string;role:"doctor"|"receptionist";doctorId:string|null;expiresAt:string}>();
+  if(!invite||Date.parse(invite.expiresAt)<=Date.now()||invite.email.toLowerCase()!==claims.email.toLowerCase())return fail("INVITATION_INVALID_OR_EXPIRED","Invitation is expired, used or does not match this verified email.",410);
+  const staffId=makeId("staff");
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO clinic_staff(id,tenant_id,identity_subject,display_name,email,role,doctor_id,status) VALUES(?,?,?,?,?,?,?,'active')").bind(staffId,invite.tenantId,claims.sub,clean(claims.name,100)||claims.email,claims.email,invite.role,invite.doctorId),
+   env.DB.prepare("UPDATE clinic_staff_invitations SET accepted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND accepted_at IS NULL AND revoked_at IS NULL").bind(invite.id)
+  ]);
+  return reply({accepted:true,tenantId:invite.tenantId,role:invite.role},201);
+ }
  if(!path.startsWith("/api/clinic/"))return null;
  if(path==="/api/clinic/session"&&method==="GET"){
   const claims=await verify(req,env);if(!claims)return fail("AUTH_REQUIRED","Firebase session is invalid or expired.",401);
@@ -57,6 +70,17 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
  const {staff}=context;
+ if(path==="/api/clinic/staff/invitations"&&method==="POST"){
+  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can invite clinic staff.",403);
+  const b=await body(req),email=clean(b?.email,180).toLowerCase(),role=clean(b?.role,20),doctorId=clean(b?.doctorId,100);
+  if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||!["doctor","receptionist"].includes(role))return fail("VALIDATION_ERROR","A valid email and doctor or receptionist role are required.",400);
+  if(role==="doctor"&&(!doctorId||!await env.DB.prepare("SELECT 1 FROM doctors WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,doctorId).first()))return fail("DOCTOR_REQUIRED","Select an active doctor profile for this invitation.",400);
+  const random=new Uint8Array(32);crypto.getRandomValues(random);const token=[...random].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)),hash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join(""),inviteId=makeId("cinv");
+  await env.DB.prepare("INSERT INTO clinic_staff_invitations(id,tenant_id,email,role,doctor_id,token_hash,expires_at,invited_by_staff_id) VALUES(?,?,?,?,?,?,?,?)").bind(inviteId,staff.tenantId,email,role,role==="doctor"?doctorId:null,hash,new Date(Date.now()+7*86400000).toISOString(),staff.id).run();
+  await audit(env,staff,"staff.invited","clinic_staff_invitation",inviteId);
+  return reply({created:true,invitationToken:token,expiresInDays:7,delivery:"manual_until_email_provider_is_configured"},201);
+ }
  const clinicMatch=path.match(/^\/api\/clinic\/(profile|doctors|services|schedules|appointments|patients)$/);
  if(!clinicMatch)return fail("NOT_FOUND","Clinic route not found.",404);
  const resource=clinicMatch[1];
