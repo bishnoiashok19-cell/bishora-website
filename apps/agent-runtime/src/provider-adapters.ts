@@ -106,7 +106,7 @@ export class GeminiGenerateContentAdapter implements ModelProvider {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: request.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n") }] },
         contents: request.messages.filter((m) => m.role !== "system").map((m) => {
-          if (m.role === "tool") return { role: "function", parts: [{ functionResponse: { name: m.toolCallId ?? "tool", response: { result: m.content } } }] };
+          if (m.role === "tool") return { role: "function", parts: [{ functionResponse: { name: m.name ?? "tool", response: { result: m.content } } }] };
           const calls = m.toolCalls?.map((call) => ({ functionCall: { name: call.name, args: call.arguments } })) ?? [];
           return { role: m.role === "assistant" ? "model" : "user", parts: [...(m.content ? [{ text: m.content }] : []), ...calls] };
         }),
