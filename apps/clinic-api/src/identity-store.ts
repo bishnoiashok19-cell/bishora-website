@@ -1,4 +1,3 @@
-import type { D1Database } from "@cloudflare/workers-types";
 import type { MembershipRepository, TenantMembership } from "../../agent-runtime/src/identity.js";
 import type { AuditEvent, AuditSink } from "../../agent-runtime/src/audit.js";
 import type { SessionRecord, SessionRepository } from "../../agent-runtime/src/session.js";
