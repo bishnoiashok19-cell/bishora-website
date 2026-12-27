@@ -94,3 +94,14 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 
 - `src/clinic-agent-policy.ts` exports a provider-neutral system-prompt builder with clinic-only grounding, no-diagnosis/no-prescription/no-triage constraints and explicit confirmation requirements. It is not connected to a model provider or appointment tools yet.
 - `src/notification-delivery.ts` defines a provider-neutral adapter contract. Channels are disabled unless explicitly enabled by the caller; no concrete provider or scheduled worker is configured.
+
+
+### Public website chat widget (source implementation; not yet production-ready)
+
+- `POST /api/public/chat/:slug/session` — issue a 24-hour anonymous clinic chat session. The server stores only a SHA-256 hash of the high-entropy bearer token and enforces a basic IP-hash session-creation rate limit.
+- `POST /api/public/chat/sessions/:sessionId/messages` — accept a visitor message (1–2,000 characters), verify the bearer token and exact originating website origin, enforce a per-session rate limit, and persist it in the clinic tenant.
+- Migration `0007_public_chat_widget.sql` adds tenant-scoped sessions/messages and rate-limit counters.
+- Frontend: `src/components/ClinicChatWidget.tsx`, mounted on `/agents/clinic` only when `VITE_CLINIC_API_URL` and `VITE_CLINIC_CHAT_SLUG` are configured.
+- Allowed browser origins are currently `https://bishora.com`, `https://www.bishora.com` and `http://localhost:5173`. Review before adding another origin.
+- The widget explicitly tells visitors that AI replies and live staff handoff are not enabled. Messages are persisted, but no staff inbox/reply endpoint or notification exists yet. Do not present this as live customer support or enable for real clinic traffic until inbox, retention/deletion, privacy notice and verification are complete.
+- Migration 0007 is source only and has not been applied. No tests, typechecks, builds or deployments have been run.
