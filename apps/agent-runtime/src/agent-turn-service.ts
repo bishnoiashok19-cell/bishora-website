@@ -1,6 +1,6 @@
 import {
   AgentEventLogger, AgentRuntimeError, ConversationMemory, HumanHandoffService,
-  PromptRegistry, TenantBudgetGuard, TenantKnowledgeBase, UsageMeter,
+  TenantBudgetGuard, TenantKnowledgeBase, UsageMeter,
   assembleSystemPrompt, estimateCostMicros, resolveModelSelection, runAgent,
   type AgentDefinition, type AgentRegistry, type AgentSession, type AgentRuntimeConfig,
   type ModelProviderRegistry, type ToolRegistry,
@@ -71,6 +71,7 @@ export class AgentTurnService {
       throw new AgentRuntimeError("Verified tenant context is required.", "TENANT_CONTEXT_REQUIRED");
     }
     if (!input.conversationId.trim() || input.conversationId.length > 120) throw new Error("Conversation ID is invalid.");
+    if (!input.text.trim() || input.text.length > this.deps.config.maxInputCharacters) throw new Error("Message is empty or exceeds the configured limit.");
     const tenantId = session.tenantId;
     const policy = await this.deps.policies.find(tenantId);
     if (!policy || policy.tenantId !== tenantId) throw new Error("Tenant model policy is not configured.");
