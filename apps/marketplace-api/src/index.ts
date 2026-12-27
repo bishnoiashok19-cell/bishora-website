@@ -104,7 +104,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (url.pathname === "/api/admin/agent-enquiries" && request.method === "GET") {
     const configuredToken = env.ADMIN_API_TOKEN || "";
-    const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (configuredToken.length < 32 || !suppliedToken || (await sha256(configuredToken)) !== (await sha256(suppliedToken))) {
       return fail("UNAUTHORIZED", "Valid admin credentials are required.", 401);
     }
@@ -119,7 +119,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (url.pathname === "/api/admin/agent-enquiries" && request.method === "PATCH") {
     const configuredToken = env.ADMIN_API_TOKEN || "";
-    const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (configuredToken.length < 32 || !suppliedToken || (await sha256(configuredToken)) !== (await sha256(suppliedToken))) {
       return fail("UNAUTHORIZED", "Valid admin credentials are required.", 401);
     }
