@@ -88,3 +88,9 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - `DELETE /api/clinic/patients/records/:recordId` — tenant/doctor-scoped deletion for clinic admins/doctors, with audit event; the workspace currently exposes the button to clinic admins only.
 - Clinic Workspace now includes schedule exception entry/list and a same-doctor/service reschedule slot picker. These flows remain unverified until consolidated testing.
 - Patient-record file signature validation is not malware scanning. Do not upload real patient records before a malware scanning/quarantine workflow and security review are configured.
+
+
+### AI assistant and notification integration foundations
+
+- `src/clinic-agent-policy.ts` exports a provider-neutral system-prompt builder with clinic-only grounding, no-diagnosis/no-prescription/no-triage constraints and explicit confirmation requirements. It is not connected to a model provider or appointment tools yet.
+- `src/notification-delivery.ts` defines a provider-neutral adapter contract. Channels are disabled unless explicitly enabled by the caller; no concrete provider or scheduled worker is configured.
