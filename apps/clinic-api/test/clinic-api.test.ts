@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import worker from "../src/index";
 import { listPrivateAppointments, getPrivateAppointment } from "../src/private-appointments.js";
 import type { AuthenticatedPrincipal } from "../../agent-runtime/src/identity.js";
-import { D1ConversationRepository, D1KnowledgeRepository, D1UsageRepository, D1AgentEventRepository, D1HandoffRepository, D1TenantModelPolicyRepository, D1PromptTemplateRepository, D1ModelPricingRepository } from "../src/agent-runtime-store.js";
+import { D1ConversationRepository, D1KnowledgeRepository, D1UsageRepository, D1AgentEventRepository, D1HandoffRepository, D1TenantModelPolicyRepository, D1PromptTemplateRepository, D1ModelPricingRepository, D1TenantUsageBudgetRepository } from "../src/agent-runtime-store.js";
 import { ConversationMemory } from "../../agent-runtime/src/conversation-memory.js";
 import { TenantKnowledgeBase } from "../../agent-runtime/src/knowledge-base.js";
 import { UsageMeter } from "../../agent-runtime/src/usage-metering.js";
@@ -121,7 +121,7 @@ let db: TestDb;
 let env: TestEnv;
 
 async function resetData(): Promise<void> {
-  const cleanup = ["agent_handoffs", "agent_events", "agent_usage_records", "agent_knowledge_documents", "agent_conversation_messages", "agent_prompt_templates", "agent_tenant_model_policies", "agent_model_pricing", "agent_tenant_usage_budgets", "audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
+  const cleanup = ["agent_handoffs", "agent_events", "agent_usage_records", "agent_knowledge_documents", "agent_conversation_messages", "agent_prompt_templates", "agent_tenant_model_policies", "agent_model_pricing", "agent_tenant_usage_budgets", "agent_knowledge_chunks", "audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
     .map((table) => db.prepare(`DELETE FROM ${table}`));
   const seed = SEED_STATEMENTS.map((statement) => db.prepare(statement));
   await db.batch([
@@ -805,6 +805,11 @@ describe("Phase 2 tenant-scoped runtime persistence", () => {
     await kb.add({ id: "doc_t2", tenantId: "tenant_demo_2", title: "Private", content: "Other tenant secret", source: "private", updatedAt: now });
     const results = await kb.retrieve("tenant_demo_1", "clinic morning");
     expect(results.map((item) => item.documentId)).toEqual(["doc_t1"]);
+    expect(results[0]?.text).toContain("Clinic opens");
+    await db.prepare("INSERT INTO agent_tenant_usage_budgets (tenant_id,monthly_limit_micros,hard_limit,updated_at) VALUES (?,?,?,?)")
+      .bind("tenant_demo_1",50000,1,now).run();
+    await expect(new D1TenantUsageBudgetRepository(db as unknown as D1Database).find("tenant_demo_1"))
+      .resolves.toMatchObject({ tenantId: "tenant_demo_1", monthlyLimitMicros: 50000, hardLimit: true });
   });
 
   it("records token usage, operational events and human handoff with tenant keys", async () => {
