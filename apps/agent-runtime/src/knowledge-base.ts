@@ -11,6 +11,28 @@ export interface KnowledgeRepository {
   upsert(document: KnowledgeDocument): Promise<void>;
   delete(tenantId: string, documentId: string): Promise<void>;
 }
+export function splitKnowledgeText(content: string, chunkSize = 1_200, overlap = 160): readonly string[] {
+  if (!Number.isInteger(chunkSize) || chunkSize < 200 || chunkSize > 4_000 ||
+      !Number.isInteger(overlap) || overlap < 0 || overlap >= chunkSize) {
+    throw new Error("Knowledge chunk size or overlap is invalid.");
+  }
+  const text = content.replace(/\r\n/g, "\n").trim();
+  if (!text) return [];
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + chunkSize, text.length);
+    if (end < text.length) {
+      const boundary = Math.max(text.lastIndexOf("\n", end), text.lastIndexOf(". ", end), text.lastIndexOf(" ", end));
+      if (boundary > start + Math.floor(chunkSize * 0.6)) end = boundary + 1;
+    }
+    const chunk = text.slice(start, end).trim();
+    if (chunk) chunks.push(chunk);
+    if (end >= text.length) break;
+    start = Math.max(start + 1, end - overlap);
+  }
+  return Object.freeze(chunks);
+}
 export class TenantKnowledgeBase {
   constructor(private readonly repository: KnowledgeRepository) {}
   async retrieve(tenantId: string, query: string, limit = 5): Promise<readonly KnowledgeChunk[]> {
