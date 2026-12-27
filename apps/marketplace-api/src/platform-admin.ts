@@ -1,0 +1,129 @@
+interface PlatformEnv {
+  DB: D1Database;
+  FIREBASE_PROJECT_ID?: string;
+}
+type Claims = { aud: string; iss: string; sub: string; email: string; email_verified?: boolean; exp: number; iat: number; auth_time: number; name?: string };
+type Admin = { id: string; firebase_uid: string; email: string; role: string; status: string };
+let jwks: { keys: JsonWebKey[]; until: number } | null = null;
+const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
+const error = (code: string, message: string, status: number) => response({ error: { code, message } }, status);
+const makeId = (prefix: string) => prefix + "_" + crypto.randomUUID().replace(/-/g, "");
+function decode64(value: string): Uint8Array {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+async function verifiedClaims(request: Request, env: PlatformEnv): Promise<Claims | null> {
+  const token = request.headers.get("Authorization")?.match(/^Bearer\s+([\w.-]+)$/i)?.[1];
+  const project = env.FIREBASE_PROJECT_ID?.trim();
+  if (!token || !project) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const header = JSON.parse(new TextDecoder().decode(decode64(parts[0]))) as { alg?: string; kid?: string };
+    const claims = JSON.parse(new TextDecoder().decode(decode64(parts[1]))) as Claims;
+    const now = Math.floor(Date.now() / 1000);
+    if (header.alg !== "RS256" || !header.kid || claims.aud !== project || claims.iss !== `https://securetoken.google.com/${project}` ||
+      !claims.sub || !claims.email || claims.exp <= now || claims.iat > now + 60 || claims.auth_time > now + 60) return null;
+    if (!jwks || jwks.until < Date.now()) {
+      const result = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+      if (!result.ok) return null;
+      jwks = { keys: (await result.json() as { keys: JsonWebKey[] }).keys, until: Date.now() + 3_600_000 };
+    }
+    const key = jwks.keys.find((item) => (item as JsonWebKey & { kid?: string }).kid === header.kid);
+    if (!key) return null;
+    const publicKey = await crypto.subtle.importKey("jwk", key, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, decode64(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+    return valid ? claims : null;
+  } catch { return null; }
+}
+const rolePermissions: Record<string, string[]> = {
+  platform_super_admin: ["overview:read","tenants:read","agents:read","agents:manage","subscriptions:read","usage:read","logs:read","support:manage"],
+  agent_manager: ["overview:read","agents:read","agents:manage","tenants:read"],
+  billing_operator: ["overview:read","tenants:read","subscriptions:read","subscriptions:manage","usage:read"],
+  support_operator: ["overview:read","tenants:read","support:manage","logs:read"],
+  read_only_auditor: ["overview:read","tenants:read","agents:read","subscriptions:read","usage:read","logs:read"],
+};
+async function authenticate(request: Request, env: PlatformEnv): Promise<Admin | null> {
+  const claims = await verifiedClaims(request, env);
+  if (!claims) return null;
+  return env.DB.prepare("SELECT id,firebase_uid,email,role,status FROM platform_admins WHERE firebase_uid=? AND status='active' AND lower(email)=lower(?)")
+    .bind(claims.sub, claims.email).first<Admin>();
+}
+async function recordAudit(env: PlatformEnv, admin: Admin, action: string, type: string, resourceId: string | null, reason: string | null, request: Request) {
+  await env.DB.prepare("INSERT INTO platform_audit_events(id,actor_admin_id,action,resource_type,resource_id,reason,correlation_id) VALUES(?,?,?,?,?,?,?)")
+    .bind(makeId("paud"), admin.id, action, type, resourceId, reason, request.headers.get("x-correlation-id")?.slice(0,100) || null).run();
+}
+export async function handlePlatformAdmin(request: Request, env: PlatformEnv): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/api/platform/admin/")) return null;
+  const admin = await authenticate(request, env);
+  if (!admin) return error("PLATFORM_ADMIN_REQUIRED", "Verified platform administrator access is required.", 401);
+  const permissions = rolePermissions[admin.role] || [];
+  const allowed = (permission: string) => permissions.includes(permission);
+  const requirePermission = (permission: string) => allowed(permission) ? null : error("FORBIDDEN", "Your platform role does not permit this action.", 403);
+  if (url.pathname === "/api/platform/admin/session" && request.method === "GET") {
+    return response({ admin: { id: admin.id, email: admin.email, role: admin.role }, permissions });
+  }
+  if (url.pathname === "/api/platform/admin/overview" && request.method === "GET") {
+    const denied = requirePermission("overview:read"); if (denied) return denied;
+    const [tenants, activeAgents, subscriptions, usage, errors] = await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS total FROM customer_tenants").first(),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM platform_agent_catalog WHERE visibility='published'").first(),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM platform_subscriptions WHERE status IN ('trialing','active')").first(),
+      env.DB.prepare("SELECT COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,COALESCE(SUM(output_tokens),0) AS outputTokens,COALESCE(SUM(cost_minor),0) AS recordedCostMinor,MIN(currency) AS currency FROM customer_usage_ledger WHERE occurred_at>=?").bind(new Date(Date.now()-30*86400000).toISOString()).first(),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM platform_operational_events WHERE severity IN ('error','critical') AND created_at>=?").bind(new Date(Date.now()-30*86400000).toISOString()).first().catch(() => ({ total: null })),
+    ]);
+    return response({ tenants, publishedAgents: activeAgents, activeSubscriptions: subscriptions, last30DaysUsage: usage, last30DaysErrors: errors, note: "Counts are based on recorded data; missing operational telemetry is not inferred." });
+  }
+  if (url.pathname === "/api/platform/admin/tenants" && request.method === "GET") {
+    const denied = requirePermission("tenants:read"); if (denied) return denied;
+    const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25),1),100);
+    const cursor = Math.max(Number(url.searchParams.get("offset") || 0),0);
+    const search = (url.searchParams.get("q") || "").trim().slice(0,120);
+    const rows = search
+      ? await env.DB.prepare("SELECT id,business_name AS businessName,business_type AS businessType,contact_email AS contactEmail,created_at AS createdAt FROM customer_tenants WHERE business_name LIKE ? OR contact_email LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?").bind("%"+search+"%","%"+search+"%",limit,cursor).all()
+      : await env.DB.prepare("SELECT id,business_name AS businessName,business_type AS businessType,contact_email AS contactEmail,created_at AS createdAt FROM customer_tenants ORDER BY created_at DESC LIMIT ? OFFSET ?").bind(limit,cursor).all();
+    return response({ tenants: rows.results, limit, offset: cursor });
+  }
+  if (url.pathname === "/api/platform/admin/agents" && request.method === "GET") {
+    const denied = requirePermission("agents:read"); if (denied) return denied;
+    const rows = await env.DB.prepare("SELECT slug,display_name AS displayName,vertical,description,current_version AS version,visibility,created_at AS createdAt,updated_at AS updatedAt FROM platform_agent_catalog ORDER BY display_name").all();
+    return response({ agents: rows.results });
+  }
+  const agentMatch = url.pathname.match(/^\/api\/platform\/admin\/agents\/([a-z0-9-]+)$/);
+  if (agentMatch && request.method === "PATCH") {
+    const denied = requirePermission("agents:manage"); if (denied) return denied;
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const visibility = typeof body?.visibility === "string" ? body.visibility : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!["draft","published","paused","archived"].includes(visibility) || reason.length < 5) return error("VALIDATION_ERROR","A valid visibility and a reason of at least 5 characters are required.",400);
+    const result = await env.DB.prepare("UPDATE platform_agent_catalog SET visibility=?,updated_at=?,updated_by=? WHERE slug=?")
+      .bind(visibility,new Date().toISOString(),admin.id,agentMatch[1]).run();
+    if (!result.meta.changes) return error("AGENT_NOT_FOUND","Agent catalog entry was not found.",404);
+    await recordAudit(env,admin,"agent.visibility.changed","agent",agentMatch[1],reason,request);
+    return response({ updated: true, slug: agentMatch[1], visibility });
+  }
+  if (url.pathname === "/api/platform/admin/subscriptions" && request.method === "GET") {
+    const denied = requirePermission("subscriptions:read"); if (denied) return denied;
+    const rows = await env.DB.prepare("SELECT s.id,s.tenant_id AS tenantId,t.business_name AS businessName,s.plan_id AS planId,p.name AS planName,s.status,s.starts_at AS startsAt,s.ends_at AS endsAt,s.provider,s.updated_at AS updatedAt FROM platform_subscriptions s JOIN customer_tenants t ON t.id=s.tenant_id JOIN platform_plans p ON p.id=s.plan_id ORDER BY s.updated_at DESC LIMIT 100").all();
+    return response({ subscriptions: rows.results, billingMode: "read_only_until_provider_approval" });
+  }
+  if (url.pathname === "/api/platform/admin/usage" && request.method === "GET") {
+    const denied = requirePermission("usage:read"); if (denied) return denied;
+    const start = url.searchParams.get("start") || new Date(Date.now()-30*86400000).toISOString();
+    const rows = await env.DB.prepare("SELECT tenant_id AS tenantId,agent_slug AS agentSlug,provider,COUNT(*) AS requests,SUM(input_tokens) AS inputTokens,SUM(output_tokens) AS outputTokens,SUM(cost_minor) AS recordedCostMinor,MIN(currency) AS currency FROM customer_usage_ledger WHERE occurred_at>=? GROUP BY tenant_id,agent_slug,provider ORDER BY recordedCostMinor DESC LIMIT 200").bind(start).all();
+    return response({ usage: rows.results, costBasis: "recorded_ledger_only", note: "No missing provider cost is estimated or fabricated." });
+  }
+  if (url.pathname === "/api/platform/admin/audit" && request.method === "GET") {
+    const denied = requirePermission("logs:read"); if (denied) return denied;
+    const rows = await env.DB.prepare("SELECT e.id,e.action,e.resource_type AS resourceType,e.resource_id AS resourceId,e.reason,e.correlation_id AS correlationId,e.created_at AS createdAt,a.email AS actorEmail,a.role AS actorRole FROM platform_audit_events e JOIN platform_admins a ON a.id=e.actor_admin_id ORDER BY e.created_at DESC LIMIT 100").all();
+    return response({ events: rows.results });
+  }
+  if (url.pathname === "/api/platform/admin/support" && request.method === "GET") {
+    const denied = requirePermission("support:manage"); if (denied) return denied;
+    const rows = await env.DB.prepare("SELECT s.id,s.tenant_id AS tenantId,t.business_name AS businessName,s.subject,s.category,s.priority,s.status,s.assigned_admin_id AS assignedAdminId,s.created_at AS createdAt,s.updated_at AS updatedAt FROM platform_support_tickets s LEFT JOIN customer_tenants t ON t.id=s.tenant_id ORDER BY s.updated_at DESC LIMIT 100").all();
+    return response({ tickets: rows.results });
+  }
+  return error("NOT_FOUND","Platform admin route not found.",404);
+}
