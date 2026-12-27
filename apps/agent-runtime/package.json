@@ -1,0 +1,13 @@
+{
+  "name": "@bishora/agent-runtime",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Provider-neutral, policy-first runtime foundation for BISHORA business agents.",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
