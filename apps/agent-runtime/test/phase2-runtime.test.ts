@@ -31,6 +31,16 @@ describe("provider adapters", () => {
       .resolves.toMatchObject({ text: "hello", usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 } });
   });
 
+  it("parses OpenAI structured tool calls", async () => {
+    const adapter = new OpenAIChatAdapter({ apiKey: "secret-test", fetcher: async () => jsonResponse({
+      choices: [{ message: { content: null, tool_calls: [{ id: "call-1", function: { name: "lookup", arguments: "{\\"room\\":\\"A\\"}" } }] }, finish_reason: "tool_calls" }],
+      usage: { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 },
+    }) });
+    await expect(adapter.generate({ modelKey: "gpt-test", messages: [{ role: "user", content: "check" }],
+      tools: [{ name: "lookup", description: "lookup", parameters: { type: "object" } }], maxOutputTokens: 20, timeoutMs: 1000 }))
+      .resolves.toMatchObject({ toolCalls: [{ id: "call-1", name: "lookup", arguments: { room: "A" } }] });
+  });
+
   it("maps Gemini response and refuses non-success responses safely", async () => {
     const adapter = new GeminiGenerateContentAdapter({ apiKey: "secret-test", fetcher: async () => jsonResponse({
       candidates: [{ content: { parts: [{ text: "namaste" }] }, finishReason: "STOP" }],
