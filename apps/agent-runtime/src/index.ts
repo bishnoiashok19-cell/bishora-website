@@ -324,3 +324,5 @@ export * from "./knowledge-base.js";
 export * from "./usage-metering.js";
 export * from "./agent-observability.js";
 export * from "./human-handoff.js";
+
+export * from "./budget-guard.js";
