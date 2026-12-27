@@ -71,12 +71,13 @@ export class OpenAIChatAdapter implements ModelProvider {
     const body: unknown = await response.json();
     const data = body as { choices?: Array<{ message?: { content?: unknown; tool_calls?: Array<{ id?: unknown; function?: { name?: unknown; arguments?: unknown } }> }; finish_reason?: string }>; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; total_tokens?: unknown } };
     const choice = data.choices?.[0];
-    const text = boundedText(choice?.message?.content);
-    if (!choice || typeof choice.message?.content !== "string") throw new ProviderRequestError("openai", 502, "OpenAI returned an invalid response.", false);
+    if (!choice?.message) throw new ProviderRequestError("openai", 502, "OpenAI returned an invalid response.", false);
+    const text = boundedText(choice.message.content);
     const toolCalls: ModelToolCall[] = (choice.message.tool_calls ?? []).map((call) => {
       if (typeof call.id !== "string" || typeof call.function?.name !== "string") throw new ProviderRequestError("openai", 502, "OpenAI returned an invalid tool call.", false);
       return { id: call.id, name: call.function.name, arguments: parseToolArguments(call.function.arguments, "openai") };
     });
+    if (!text && !toolCalls.length) throw new ProviderRequestError("openai", 502, "OpenAI returned an empty response.", false);
     const inputTokens = positiveInt(data.usage?.prompt_tokens), outputTokens = positiveInt(data.usage?.completion_tokens);
     if (inputTokens === undefined || outputTokens === undefined) throw new ProviderRequestError("openai", 502, "OpenAI usage data is missing; metered execution cannot continue.", false);
     return {
