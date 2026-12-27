@@ -103,5 +103,10 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - Migration `0007_public_chat_widget.sql` adds tenant-scoped sessions/messages and rate-limit counters.
 - Frontend: `src/components/ClinicChatWidget.tsx`, mounted on `/agents/clinic` only when `VITE_CLINIC_API_URL` and `VITE_CLINIC_CHAT_SLUG` are configured.
 - Allowed browser origins are currently `https://bishora.com`, `https://www.bishora.com` and `http://localhost:5173`. Review before adding another origin.
-- The widget explicitly tells visitors that AI replies and live staff handoff are not enabled. Messages are persisted, but no staff inbox/reply endpoint or notification exists yet. Do not present this as live customer support or enable for real clinic traffic until inbox, retention/deletion, privacy notice and verification are complete.
+- The widget explicitly tells visitors that AI auto-replies are not enabled. Visitor messages and manual staff replies are persisted; the visitor transcript polls for replies. No AI runtime, email/WhatsApp notifications, explicit assignment workflow or automated retention/deletion is connected. Do not present this as a completed AI support channel or enable for real clinical traffic until privacy/retention and verification are complete.
+
+- Authenticated staff inbox: `GET /api/clinic/chat/conversations`, `GET /api/clinic/chat/conversations/:sessionId/messages`, and `POST /api/clinic/chat/conversations/:sessionId/messages`. Only clinic admins and receptionists can list/read/reply; queries are tenant-scoped and staff replies are audited.
+- The visitor widget polls its own transcript using the session bearer token so staff replies can appear in the visitor window. This is polling, not real-time push.
+- Staff reply persistence is implemented, but the AI runtime is not connected and no email/WhatsApp notification is sent. The widget is not a clinical triage or emergency channel.
+
 - Migration 0007 is source only and has not been applied. No tests, typechecks, builds or deployments have been run.
