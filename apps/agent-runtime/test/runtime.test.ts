@@ -9,6 +9,7 @@ import {
   requirePermission, type MembershipRepository, type VerifiedIdentity,
 } from "../src/identity.js";
 import { appointmentWhere, createTenantScope, scopeForAppointmentAccess } from "../src/tenant.js";
+import { clearSessionCookie, hashSessionToken, issueSession, readSessionCookie, sessionCookie, validateSession, type SessionRecord, type SessionRepository } from "../src/session.js";
 
 const definition: AgentDefinition = {
   id: "clinic-assistant", vertical: "clinic", version: "1.0.0",
@@ -196,5 +197,43 @@ describe("identity, RBAC and tenant scope", () => {
       sql: "tenant_id = ? AND doctor_id = ?", bindings: ["tenant-1", "doctor-7"],
     });
     expect(scopeForAppointmentAccess(doctor, "write").doctorId).toBe("doctor-7");
+  });
+});
+
+
+describe("opaque application sessions", () => {
+  it("stores only a token hash and issues a secure HttpOnly cookie", async () => {
+    let stored: SessionRecord | undefined;
+    const repository: SessionRepository = {
+      insert: async (record) => { stored = record; },
+      findByTokenHash: async (hash) => stored?.tokenHash === hash ? stored : null,
+      revoke: async (id, at) => { if (stored?.sessionId === id) stored = { ...stored, revokedAt: at }; },
+    };
+    const issued = await issueSession(repository, { tenantId: "tenant-1", membershipId: "membership-1" });
+    expect(stored?.tokenHash).toBe(await hashSessionToken(issued.token));
+    expect(stored?.tokenHash).not.toBe(issued.token);
+    const cookie = sessionCookie(issued.token, 3600);
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(readSessionCookie(cookie)).toBe(issued.token);
+    await expect(validateSession(repository, issued.token)).resolves.toMatchObject({ tenantId: "tenant-1" });
+    expect(clearSessionCookie()).toContain("Max-Age=0");
+  });
+
+  it("rejects expired, revoked and malformed sessions", async () => {
+    const expired: SessionRecord = {
+      sessionId: "s", tenantId: "tenant-1", membershipId: "m",
+      tokenHash: await hashSessionToken("a".repeat(64)),
+      expiresAt: new Date(Date.now() - 1_000).toISOString(), revokedAt: null,
+    };
+    const repository: SessionRepository = {
+      insert: async () => undefined,
+      findByTokenHash: async () => expired,
+      revoke: async () => undefined,
+    };
+    await expect(validateSession(repository, "a".repeat(64))).rejects.toThrow(/invalid, expired or revoked/);
+    await expect(validateSession(repository, "not-a-token")).rejects.toThrow(/format is invalid/);
+    expect(readSessionCookie("__Host-bishora_session=bad")).toBeNull();
   });
 });
