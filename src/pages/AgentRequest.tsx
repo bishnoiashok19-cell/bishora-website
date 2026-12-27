@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, CheckCircle2, Send, ShieldCheck } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Container } from '../components/ui/Container';
 import { isMarketplaceApiConfigured, submitAgentEnquiry } from '../lib/marketplaceApi';
@@ -16,7 +16,10 @@ const budgets = [
 ];
 
 export default function AgentRequest() {
-  const [values, setValues] = useState({ name: '', businessName: '', email: '', phone: '', agentSlug: '', budgetBand: 'discuss', requirements: '', consent: false, website: '' });
+  const [searchParams] = useSearchParams();
+  const requestedAgent = searchParams.get('agent') || '';
+  const allowedAgent = ['clinic-ai-agent', 'sales-lead-agent', 'real-estate-agent', 'restaurant-agent', 'ecommerce-support-agent'].includes(requestedAgent) ? requestedAgent : '';
+  const [values, setValues] = useState({ name: '', businessName: '', email: '', phone: '', agentSlug: allowedAgent, budgetBand: 'discuss', requirements: '', consent: false, website: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
