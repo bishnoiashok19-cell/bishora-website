@@ -49,16 +49,16 @@ export class D1KnowledgeRepository implements KnowledgeRepository {
   }
   async upsert(document: KnowledgeDocument): Promise<void> {
     const chunks = splitKnowledgeText(document.content);
-    await this.db.prepare("INSERT INTO agent_knowledge_documents (id,tenant_id,title,content,source,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(tenant_id,id) DO UPDATE SET title=excluded.title,content=excluded.content,source=excluded.source,updated_at=excluded.updated_at")
-      .bind(document.id,document.tenantId,document.title,document.content,document.source,document.updatedAt).run();
-    await this.db.prepare("DELETE FROM agent_knowledge_chunks WHERE tenant_id=? AND document_id=?")
-      .bind(document.tenantId,document.id).run();
-    if (chunks.length) {
-      const statements = chunks.map((chunk, index) => this.db.prepare(
+    const statements = [
+      this.db.prepare("INSERT INTO agent_knowledge_documents (id,tenant_id,title,content,source,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(tenant_id,id) DO UPDATE SET title=excluded.title,content=excluded.content,source=excluded.source,updated_at=excluded.updated_at")
+        .bind(document.id,document.tenantId,document.title,document.content,document.source,document.updatedAt),
+      this.db.prepare("DELETE FROM agent_knowledge_chunks WHERE tenant_id=? AND document_id=?")
+        .bind(document.tenantId,document.id),
+      ...chunks.map((chunk, index) => this.db.prepare(
         "INSERT INTO agent_knowledge_chunks (tenant_id,document_id,chunk_index,title,chunk_text,source,updated_at) VALUES (?,?,?,?,?,?,?)",
-      ).bind(document.tenantId,document.id,index,document.title,chunk,document.source,document.updatedAt));
-      await this.db.batch(statements);
-    }
+      ).bind(document.tenantId,document.id,index,document.title,chunk,document.source,document.updatedAt)),
+    ];
+    await this.db.batch(statements);
   }
   async delete(tenantId: string, documentId: string): Promise<void> {
     await this.db.batch([
