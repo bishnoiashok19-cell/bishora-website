@@ -104,6 +104,44 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
     await recordAudit(env,admin,"agent.visibility.changed","agent",agentMatch[1],reason,request);
     return response({ updated: true, slug: agentMatch[1], visibility });
   }
+  if (url.pathname === "/api/platform/admin/plans" && request.method === "GET") {
+    const denied = requirePermission("subscriptions:read"); if (denied) return denied;
+    const rows = await env.DB.prepare("SELECT id,name,currency,amount_minor AS amountMinor,billing_interval AS billingInterval,entitlements_json AS entitlementsJson,active,created_at AS createdAt FROM platform_plans ORDER BY active DESC,name").all();
+    return response({ plans: rows.results });
+  }
+  if (url.pathname === "/api/platform/admin/subscriptions" && request.method === "POST") {
+    const denied = requirePermission("subscriptions:manage"); if (denied) return denied;
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const tenantId = typeof body?.tenantId === "string" ? body.tenantId.trim() : "";
+    const planId = typeof body?.planId === "string" ? body.planId.trim() : "";
+    const status = typeof body?.status === "string" ? body.status : "trialing";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!tenantId || !planId || !["trialing","active","past_due","paused","cancelled","expired"].includes(status) || reason.length < 5) return error("VALIDATION_ERROR","Tenant, plan, valid status and a reason of at least 5 characters are required.",400);
+    const [tenant,plan] = await Promise.all([
+      env.DB.prepare("SELECT id FROM customer_tenants WHERE id=?").bind(tenantId).first(),
+      env.DB.prepare("SELECT id FROM platform_plans WHERE id=? AND active=1").bind(planId).first(),
+    ]);
+    if (!tenant) return error("TENANT_NOT_FOUND","Customer tenant was not found.",404);
+    if (!plan) return error("PLAN_NOT_FOUND","An active plan was not found.",404);
+    const subscriptionId=makeId("sub"), now=new Date().toISOString();
+    await env.DB.prepare("INSERT INTO platform_subscriptions(id,tenant_id,plan_id,status,starts_at,provider,created_by,updated_by) VALUES(?,?,?,?,?,'manual',?,?)")
+      .bind(subscriptionId,tenantId,planId,status,now,admin.id,admin.id).run();
+    await recordAudit(env,admin,"subscription.created","subscription",subscriptionId,reason,request);
+    return response({ created:true,subscriptionId,status,billingMode:"manual_entitlement_only_no_payment" },201);
+  }
+  const subscriptionMatch = url.pathname.match(/^\/api\/platform\/admin\/subscriptions\/([A-Za-z0-9_-]+)$/);
+  if (subscriptionMatch && request.method === "PATCH") {
+    const denied = requirePermission("subscriptions:manage"); if (denied) return denied;
+    const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+    const status = typeof body?.status === "string" ? body.status : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!["trialing","active","past_due","paused","cancelled","expired"].includes(status) || reason.length < 5) return error("VALIDATION_ERROR","A valid subscription status and reason of at least 5 characters are required.",400);
+    const result=await env.DB.prepare("UPDATE platform_subscriptions SET status=?,updated_by=?,updated_at=? WHERE id=?")
+      .bind(status,admin.id,new Date().toISOString(),subscriptionMatch[1]).run();
+    if (!result.meta.changes) return error("SUBSCRIPTION_NOT_FOUND","Subscription was not found.",404);
+    await recordAudit(env,admin,"subscription.status.changed","subscription",subscriptionMatch[1],reason,request);
+    return response({ updated:true,subscriptionId:subscriptionMatch[1],status,billingMode:"manual_entitlement_only_no_payment" });
+  }
   if (url.pathname === "/api/platform/admin/subscriptions" && request.method === "GET") {
     const denied = requirePermission("subscriptions:read"); if (denied) return denied;
     const rows = await env.DB.prepare("SELECT s.id,s.tenant_id AS tenantId,t.business_name AS businessName,s.plan_id AS planId,p.name AS planName,s.status,s.starts_at AS startsAt,s.ends_at AS endsAt,s.provider,s.updated_at AS updatedAt FROM platform_subscriptions s JOIN customer_tenants t ON t.id=s.tenant_id JOIN platform_plans p ON p.id=s.plan_id ORDER BY s.updated_at DESC LIMIT 100").all();
