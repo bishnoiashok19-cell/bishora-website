@@ -239,6 +239,7 @@ export interface AgentRuntimeDependencies {
   readonly maxOutputTokens?: number;
   readonly timeoutMs?: number;
   readonly temperature?: number;
+  readonly priorMessages?: readonly ModelMessage[];
 }
 
 export async function runAgent(
@@ -274,6 +275,7 @@ export async function runAgent(
       modelKey: dependencies.modelKey,
       messages: [
         { role: "system", content: systemInstruction },
+        ...(dependencies.priorMessages ?? []).slice(-20),
         { role: "user", content: text },
       ],
       maxOutputTokens: dependencies.maxOutputTokens ?? dependencies.config.maxOutputTokens,
