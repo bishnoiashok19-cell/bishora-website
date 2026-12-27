@@ -34,7 +34,7 @@ describe("provider adapters", () => {
 
   it("parses OpenAI structured tool calls", async () => {
     const adapter = new OpenAIChatAdapter({ apiKey: "secret-test", fetcher: async () => jsonResponse({
-      choices: [{ message: { content: null, tool_calls: [{ id: "call-1", function: { name: "lookup", arguments: "{\\"room\\":\\"A\\"}" } }] }, finish_reason: "tool_calls" }],
+      choices: [{ message: { content: null, tool_calls: [{ id: "call-1", function: { name: "lookup", arguments: JSON.stringify({ room: "A" }) } }] }, finish_reason: "tool_calls" }],
       usage: { prompt_tokens: 4, completion_tokens: 3, total_tokens: 7 },
     }) });
     await expect(adapter.generate({ modelKey: "gpt-test", messages: [{ role: "user", content: "check" }],
