@@ -15,6 +15,7 @@ interface Env {
   META_PHONE_NUMBER_ID?: string;
   META_GRAPH_VERSION?: string;
   META_WEBHOOK_APP_SECRET?: string;
+  META_WEBHOOK_VERIFY_TOKEN?: string;
   EMAIL_WEBHOOK_SECRET?: string;
 }
 
