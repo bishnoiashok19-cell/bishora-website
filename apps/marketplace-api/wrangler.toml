@@ -1,0 +1,15 @@
+name = "bishora-marketplace-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-26"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bishora-marketplace-db"
+database_id = "REPLACE_WITH_DATABASE_ID"
+migrations_dir = "migrations"
+
+[vars]
+APP_ENV = "development"
+ALLOWED_ORIGINS = "https://bishora.com,https://www.bishora.com,http://localhost:5173"
+DEMO_SESSION_MINUTES = "30"
+DEMO_MESSAGE_LIMIT = "10"
