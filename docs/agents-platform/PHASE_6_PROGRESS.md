@@ -28,11 +28,11 @@ The audit is based on the current branch source files. “Existing foundation”
 | 3 | Doctor Dashboard | Same workspace provides doctor-scoped schedule and appointment views; doctor identity must be linked by admin invitation. | Partial; no separate dashboard polish |
 | 4 | Receptionist Dashboard | Same workspace provides appointment list and cancellation actions; access requires invitation. | Partial; no separate dashboard polish |
 | 5 | Patient appointment booking | Public lookup/create API and slot guard already exist; booking is now rejected when clinic disables online booking. | Partial; still depends on pre-generated slots |
-| 6 | Doctor availability और schedules | Authenticated recurring schedule rules can be created/listed/updated. | Partial; slot generation and leave/exception APIs remain |
+| 6 | Doctor availability और schedules | Authenticated recurring rules, dated leave/blocked exceptions and timezone-aware future slot generation (max 32 days) are in source. | Implemented in source; verification pending |
 | 7 | Services और fees management | Admin can create/update services and fees; staff can view. | Implemented in source; verification pending |
-| 8 | Appointment cancellation/rescheduling | Authorized cancellation and completion/no-show status changes; reschedule is not safely complete. | Partial |
+| 8 | Appointment cancellation/rescheduling | Authorized cancellation and completion/no-show status changes; safe atomic rescheduling is still not complete. | Partial |
 | 9 | Patient records और access permissions | Tenant-scoped patient lookup; doctors restricted to their own patient appointments. Patient document lifecycle absent. | Partial |
-| 10 | Appointment notifications | Outbox schema only; no scheduler or provider delivery. | Not implemented |
+| 10 | Appointment notifications | Explicit SMS consent flag plus booking/cancellation events queued to outbox; no sender/worker/provider. | Partial |
 | 11 | Clinic knowledge base | Existing customer workspace upload foundation is separate; no clinic KB pipeline or retrieval. | Not implemented |
 | 12 | AI appointment assistant | Agent Runtime exists but no clinic-specific model/tools/conversation/handoff integration. | Not implemented |
 
@@ -85,7 +85,7 @@ Committed source changes on `feat/bishora-agent-app`:
 - `apps/clinic-api/src/clinic-management.ts`: Firebase ID-token signature/issuer/audience/expiry/verified-email validation; clinic onboarding; clinic session; tenant-scoped active staff identity; role checks; clinic profile; doctor directory; services/fees; recurring schedule rules; appointment listing and status actions; restricted patient lookup; staff invitations and verified one-time-token acceptance; audit events.
 - `apps/clinic-api/src/index.ts`: mounts clinic management routes, allows PATCH and the tenant header, and blocks public appointment creation when online booking is disabled.
 - `apps/clinic-api/migrations/0003_clinic_operations.sql`: clinic operational tables and audit/history foundations.
-- `apps/clinic-api/migrations/0004_clinic_staff_invitations.sql`: expiring hashed staff invitation records.
+- `apps/clinic-api/migrations/0004_clinic_staff_invitations.sql`: expiring hashed staff invitation records.\n- `apps/clinic-api/migrations/0005_appointment_notification_outbox.sql`: explicit SMS consent and pending booking/cancellation notification events.\n- `apps/clinic-api/src/clinic-management.ts`: timezone-aware slot generation, date exceptions and verified staff invitations.
 - `src/pages/ClinicWorkspace.tsx`: first clinic operations UI with onboarding, clinic admin controls, doctor/receptionist role-aware views, services/fees, schedules, appointments, patient lookup and staff invitations.
 - `src/App.tsx`: adds `/clinic-workspace`.
 - `apps/clinic-api/README.md`: API, environment configuration, limitations and safety notes.
@@ -105,4 +105,4 @@ Committed source changes on `feat/bishora-agent-app`:
 
 ## Current verification state
 
-No Phase 6 tests, typechecks, builds, local/remote migrations, live integrations or deployments have been run. Migrations 0003 and 0004 are committed as source only and remain unapplied/unverified. Frontend/API compatibility is not verified.
+No Phase 6 tests, typechecks, builds, local/remote migrations, live integrations or deployments have been run. Migrations 0003, 0004 and 0005 are committed as source only and remain unapplied/unverified. Frontend/API compatibility is not verified.
