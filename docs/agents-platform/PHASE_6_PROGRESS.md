@@ -85,16 +85,19 @@ Committed source changes on `feat/bishora-agent-app`:
 - `apps/clinic-api/src/clinic-management.ts`: Firebase ID-token signature/issuer/audience/expiry/verified-email validation; clinic onboarding; clinic session; tenant-scoped active staff identity; role checks; clinic profile; doctor directory; services/fees; recurring schedule rules; appointment listing and status actions; restricted patient lookup; staff invitations and verified one-time-token acceptance; audit events.
 - `apps/clinic-api/src/index.ts`: mounts clinic management routes, allows PATCH and the tenant header, and blocks public appointment creation when online booking is disabled.
 - `apps/clinic-api/migrations/0003_clinic_operations.sql`: clinic operational tables and audit/history foundations.
-- `apps/clinic-api/migrations/0004_clinic_staff_invitations.sql`: expiring hashed staff invitation records.\n- `apps/clinic-api/migrations/0005_appointment_notification_outbox.sql`: explicit SMS consent and pending booking/cancellation notification events.\n- Private patient-record upload/list/download API and Clinic Workspace controls are now in source; `PATIENT_RECORDS` R2 bucket binding is configured as a placeholder.\n- `apps/clinic-api/src/clinic-management.ts`: timezone-aware slot generation, date exceptions and verified staff invitations.
+- `apps/clinic-api/migrations/0004_clinic_staff_invitations.sql`: expiring hashed staff invitation records.
+- `apps/clinic-api/migrations/0005_appointment_notification_outbox.sql`: explicit SMS consent and pending booking/cancellation notification events.
+- Private patient-record upload/list/download API and Clinic Workspace controls are now in source; `PATIENT_RECORDS` R2 bucket binding is configured as a placeholder.
+- `apps/clinic-api/src/clinic-management.ts`: timezone-aware slot generation, date exceptions and verified staff invitations.
 - `src/pages/ClinicWorkspace.tsx`: first clinic operations UI with onboarding, clinic admin controls, doctor/receptionist role-aware views, services/fees, schedules, appointments, patient lookup and staff invitations.
 - `src/App.tsx`: adds `/clinic-workspace`.
 - `apps/clinic-api/README.md`: API, environment configuration, limitations and safety notes.
 
 ## Remaining Phase 6 work
 
-1. Add timezone-safe slot generation from schedules, schedule exceptions and overlap checks.
-2. Complete atomic appointment rescheduling and appointment notification outbox events.
-3. Add patient record document storage/download with private R2, authorization, audit, retention and deletion controls.
+1. Add timezone-aware slot generation UI for schedule exceptions and verify overlap/duplicate prevention.
+2. Add the reschedule slot picker and verify the guarded appointment transaction and notification lifecycle.
+3. Add malware scanning, retention/deletion, access expiry and security review for private patient records.
 4. Build clinic Knowledge Base upload, malware scanning, extraction, chunking, indexing and tenant-filtered retrieval.
 5. Connect Agent Runtime to clinic-approved tools, appointment availability/booking, conversation persistence, explicit action confirmation and human handoff.
 6. Add actual notification worker and provider adapters only after explicit approval (official WhatsApp Business Platform for WhatsApp).
