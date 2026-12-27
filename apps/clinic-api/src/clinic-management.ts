@@ -195,7 +195,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
   const b=await body(req),appointmentId=clean(b?.appointmentId,100),action=clean(b?.action,20),reason=clean(b?.reason,300);
   if(!appointmentId||!["cancel","complete","no_show","reschedule"].includes(action))return fail("VALIDATION_ERROR","Appointment and supported action are required.",400);
-  const appt=await env.DB.prepare("SELECT id,doctor_id AS doctorId,slot_id AS slotId,status FROM appointments WHERE tenant_id=? AND id=?").bind(staff.tenantId,appointmentId).first<{id:string;doctorId:string;slotId:string;status:string}>();if(!appt)return fail("NOT_FOUND","Appointment not found.",404);
+  const appt=await env.DB.prepare("SELECT id,doctor_id AS doctorId,slot_id AS slotId,status FROM appointments WHERE tenant_id=? AND id=?").bind(staff.tenantId,appointmentId).first<{id:string;doctorId:string;slotId:string;status:string}>();if(!appt)return fail("NOT_FOUND","Appointment not found.",404);if(appt.status!=="confirmed")return fail("CONFLICT","Only a confirmed appointment can be changed.",409);
   if(staff.role==="doctor"&&appt.doctorId!==staff.doctorId)return fail("FORBIDDEN","Doctors can only manage their own appointments.",403);
   if(action==="reschedule"){
    const newSlotId=clean(b?.newSlotId,100);if(!newSlotId||newSlotId===appt.slotId)return fail("VALIDATION_ERROR","Choose a different appointment slot.",400);
