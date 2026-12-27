@@ -4,6 +4,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import worker from "../src/index";
 import { listPrivateAppointments, getPrivateAppointment } from "../src/private-appointments.js";
 import type { AuthenticatedPrincipal } from "../../agent-runtime/src/identity.js";
+import { D1ConversationRepository, D1KnowledgeRepository, D1UsageRepository, D1AgentEventRepository, D1HandoffRepository } from "../src/agent-runtime-store.js";
+import { ConversationMemory } from "../../agent-runtime/src/conversation-memory.js";
+import { TenantKnowledgeBase } from "../../agent-runtime/src/knowledge-base.js";
+import { UsageMeter } from "../../agent-runtime/src/usage-metering.js";
+import { AgentEventLogger } from "../../agent-runtime/src/agent-observability.js";
+import { HumanHandoffService } from "../../agent-runtime/src/human-handoff.js";
 
 type TestDb = Awaited<ReturnType<Miniflare["getD1Database"]>>;
 type TestEnv = { DB: D1Database; APP_ENV: string };
@@ -783,6 +789,36 @@ describe("CORS, privacy and error handling", () => {
       error: { code: "BOOKING_FAILED", message: "The booking could not be completed. Please try again." },
     });
     expect(JSON.stringify(body)).not.toContain("secret disk failure");
+  });
+});
+
+describe("Phase 2 tenant-scoped runtime persistence", () => {
+  it("persists conversation memory and knowledge documents within tenant scope", async () => {
+    const memory = new ConversationMemory(new D1ConversationRepository(db as unknown as D1Database));
+    const now = new Date().toISOString();
+    await memory.append({ id: "memory_t1", tenantId: "tenant_demo_1", conversationId: "conversation_1", role: "user", content: "Clinic timing", createdAt: now });
+    await memory.append({ id: "memory_t2", tenantId: "tenant_demo_2", conversationId: "conversation_1", role: "user", content: "Private tenant data", createdAt: now });
+    await expect(memory.history("tenant_demo_1", "conversation_1")).resolves.toHaveLength(1);
+
+    const kb = new TenantKnowledgeBase(new D1KnowledgeRepository(db as unknown as D1Database));
+    await kb.add({ id: "doc_t1", tenantId: "tenant_demo_1", title: "Hours", content: "Clinic opens at nine in morning", source: "staff handbook", updatedAt: now });
+    await kb.add({ id: "doc_t2", tenantId: "tenant_demo_2", title: "Private", content: "Other tenant secret", source: "private", updatedAt: now });
+    const results = await kb.retrieve("tenant_demo_1", "clinic morning");
+    expect(results.map((item) => item.documentId)).toEqual(["doc_t1"]);
+  });
+
+  it("records token usage, operational events and human handoff with tenant keys", async () => {
+    const usage = new UsageMeter(new D1UsageRepository(db as unknown as D1Database));
+    await usage.record({ id: "usage_t1", tenantId: "tenant_demo_1", agentId: "clinic-agent", conversationId: "conversation_1", providerId: "openai", modelKey: "test-model", inputTokens: 20, outputTokens: 10, estimatedCostMicros: 500, occurredAt: new Date().toISOString() });
+    await expect(usage.totals("tenant_demo_1", "2000-01-01T00:00:00.000Z")).resolves.toMatchObject({ inputTokens: 20, outputTokens: 10, estimatedCostMicros: 500 });
+
+    const logger = new AgentEventLogger(new D1AgentEventRepository(db as unknown as D1Database));
+    await logger.write({ id: "event_t1", tenantId: "tenant_demo_1", agentId: "clinic-agent", correlationId: "corr-1", type: "run.completed", occurredAt: new Date().toISOString(), metadata: { channel: "web", phone: "should-not-persist" } });
+
+    const handoff = new HumanHandoffService(new D1HandoffRepository(db as unknown as D1Database));
+    await handoff.request({ id: "handoff_t1", tenantId: "tenant_demo_1", agentId: "clinic-agent", conversationId: "conversation_1", reason: "Staff requested", status: "open", createdAt: new Date().toISOString() });
+    await handoff.transition("tenant_demo_1", "handoff_t1", "accepted", "staff-user");
+    await expect(new D1HandoffRepository(db as unknown as D1Database).find("tenant_demo_2", "handoff_t1")).resolves.toBeNull();
   });
 });
 
