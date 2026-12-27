@@ -112,3 +112,12 @@ export class D1PromptTemplateRepository {
     return row ? Object.freeze({ id: row.id, version: row.version, vertical: row.vertical, systemInstruction: row.system_instruction, enabled: row.enabled === 1 }) : null;
   }
 }
+
+export class D1ModelPricingRepository {
+  constructor(private readonly db: D1Database) {}
+  async find(providerId: string, modelKey: string, at: string) {
+    const row = await this.db.prepare("SELECT input_micros_per_million,output_micros_per_million FROM agent_model_pricing WHERE provider_id=? AND model_key=? AND effective_from<=? AND (effective_to IS NULL OR effective_to>?) ORDER BY effective_from DESC LIMIT 1")
+      .bind(providerId,modelKey,at,at).first<{ input_micros_per_million: number; output_micros_per_million: number }>();
+    return row ? Object.freeze({ inputMicrosPerMillion: row.input_micros_per_million, outputMicrosPerMillion: row.output_micros_per_million }) : null;
+  }
+}
