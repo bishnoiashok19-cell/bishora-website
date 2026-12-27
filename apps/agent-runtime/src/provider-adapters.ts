@@ -42,6 +42,7 @@ export class OpenAIChatAdapter implements ModelProvider {
         model: request.modelKey,
         messages: request.messages,
         max_completion_tokens: request.maxOutputTokens,
+        ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
       }),
       signal: request.signal,
     });
@@ -79,7 +80,7 @@ export class GeminiGenerateContentAdapter implements ModelProvider {
         contents: request.messages.filter((m) => m.role !== "system").map((m) => ({
           role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }],
         })),
-        generationConfig: { maxOutputTokens: request.maxOutputTokens },
+        generationConfig: { maxOutputTokens: request.maxOutputTokens, ...(request.temperature !== undefined ? { temperature: request.temperature } : {}) },
       }),
       signal: request.signal,
     });
