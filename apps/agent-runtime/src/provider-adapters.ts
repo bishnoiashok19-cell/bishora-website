@@ -44,7 +44,7 @@ export class OpenAIChatAdapter implements ModelProvider {
         max_completion_tokens: request.maxOutputTokens,
         ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
       }),
-      signal: request.signal,
+      ...(request.signal ? { signal: request.signal } : {}),
     });
     if (!response.ok) throw new ProviderRequestError("openai", response.status, "OpenAI request failed.", retryableStatus(response.status));
     const body: unknown = await response.json();
