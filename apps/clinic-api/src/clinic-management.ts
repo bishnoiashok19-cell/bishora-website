@@ -1,4 +1,4 @@
-type ClinicEnv = { DB: D1Database; FIREBASE_PROJECT_ID?: string; APP_ENV?: string };
+type ClinicEnv = { DB: D1Database; PATIENT_RECORDS?: R2Bucket; FIREBASE_PROJECT_ID?: string; APP_ENV?: string };
 type Claims = { sub:string; email:string; email_verified?:boolean; name?:string; aud:string; iss:string; exp:number; iat:number; auth_time:number };
 type Staff = { id:string; tenantId:string; role:"clinic_admin"|"doctor"|"receptionist"; doctorId:string|null; displayName:string };
 let jwks:{keys:JsonWebKey[];expires:number}|null=null;
@@ -216,6 +216,36 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
    await env.DB.prepare("UPDATE appointment_status_history SET reason=?,actor_staff_id=? WHERE tenant_id=? AND appointment_id=? AND id=(SELECT id FROM appointment_status_history WHERE tenant_id=? AND appointment_id=? ORDER BY created_at DESC LIMIT 1)").bind(reason||null,staff.id,staff.tenantId,appointmentId,staff.tenantId,appointmentId).run();
    await audit(env,staff,"appointment."+action,"appointment",appointmentId);return reply({updated:true,status});
   }
+ }
+ if(resource==="patients"&&url.pathname==="/api/clinic/patients/records"&&method==="POST"){
+  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can upload patient records.",403);
+  if(!env.PATIENT_RECORDS)return fail("STORAGE_NOT_CONFIGURED","Private patient-record storage is not configured.",503);
+  const patientId=clean(url.searchParams.get("patientId"),100),recordType=clean(req.headers.get("X-Record-Type"),32)||"document",displayName=clean(req.headers.get("X-Display-Name"),120),mediaType=(req.headers.get("Content-Type")||"").split(";")[0].toLowerCase();
+  if(!patientId||!["document","lab_report","prescription_reference","other"].includes(recordType)||!displayName||!["application/pdf","image/jpeg","image/png"].includes(mediaType))return fail("VALIDATION_ERROR","Patient, record type, display name and PDF/JPEG/PNG content type are required.",400);
+  const patient=await env.DB.prepare("SELECT id FROM patients WHERE tenant_id=? AND id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=patients.tenant_id AND a.patient_id=patients.id AND a.doctor_id=?))").bind(staff.tenantId,patientId,staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).first();
+  if(!patient)return fail("NOT_FOUND","Patient not found in your permitted clinic scope.",404);
+  const bytes=await req.arrayBuffer();if(!bytes.byteLength||bytes.byteLength>10*1024*1024)return fail("FILE_SIZE_INVALID","File must be between 1 byte and 10 MB.",413);
+  const head=new Uint8Array(bytes.slice(0,8)),valid=mediaType==="application/pdf"?head[0]===37&&head[1]===80&&head[2]===68&&head[3]===70:mediaType==="image/jpeg"?head[0]===255&&head[1]===216&&head[2]===255:head[0]===137&&head[1]===80&&head[2]===78&&head[3]===71;
+  if(!valid)return fail("FILE_TYPE_MISMATCH","File signature does not match the declared content type.",415);
+  const id=makeId("prec"),key=staff.tenantId+"/"+patientId+"/"+id;await env.PATIENT_RECORDS.put(key,bytes,{httpMetadata:{contentType:mediaType,cacheControl:"private, no-store"},customMetadata:{tenantId:staff.tenantId,patientId,recordId:id}});
+  try{await env.DB.prepare("INSERT INTO clinic_patient_record_refs(id,tenant_id,patient_id,object_key,record_type,display_name,media_type,size_bytes,uploaded_by_staff_id) VALUES(?,?,?,?,?,?,?,?,?)").bind(id,staff.tenantId,patientId,key,recordType,displayName,mediaType,bytes.byteLength,staff.id).run()}catch{await env.PATIENT_RECORDS.delete(key);return fail("RECORD_SAVE_FAILED","Record metadata could not be saved.",500)}
+  await audit(env,staff,"patient.record.uploaded","patient_record",id);return reply({recordId:id,displayName,mediaType,sizeBytes:bytes.byteLength},201);
+ }
+ if(resource==="patients"&&url.pathname==="/api/clinic/patients/records"&&method==="GET"){
+  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can view patient records.",403);
+  const patientId=clean(url.searchParams.get("patientId"),100);if(!patientId)return fail("PATIENT_ID_REQUIRED","A patientId is required.",400);
+  const rows=await env.DB.prepare("SELECT id,record_type AS recordType,display_name AS displayName,media_type AS mediaType,size_bytes AS sizeBytes,created_at AS createdAt FROM clinic_patient_record_refs r WHERE tenant_id=? AND patient_id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=r.tenant_id AND a.patient_id=r.patient_id AND a.doctor_id=?)) ORDER BY created_at DESC LIMIT 100").bind(staff.tenantId,patientId,staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).all();
+  await audit(env,staff,"patient.records.listed","patient",patientId);return reply({records:rows.results});
+ }
+ const recordMatch=url.pathname.match(/^\\/api\\/clinic\\/patients\\/records\\/([a-f0-9_-]+)$/);
+ if(resource==="patients"&&recordMatch&&method==="GET"){
+  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can download patient records.",403);
+  if(!env.PATIENT_RECORDS)return fail("STORAGE_NOT_CONFIGURED","Private patient-record storage is not configured.",503);
+  const row=await env.DB.prepare("SELECT id,patient_id AS patientId,object_key AS objectKey,display_name AS displayName,media_type AS mediaType FROM clinic_patient_record_refs WHERE tenant_id=? AND id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=clinic_patient_record_refs.tenant_id AND a.patient_id=clinic_patient_record_refs.patient_id AND a.doctor_id=?))").bind(staff.tenantId,recordMatch[1],staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).first<{id:string;patientId:string;objectKey:string;displayName:string;mediaType:string}>();
+  if(!row)return fail("NOT_FOUND","Patient record not found in your permitted clinic scope.",404);
+  const object=await env.PATIENT_RECORDS.get(row.objectKey);if(!object)return fail("NOT_FOUND","Stored patient record is unavailable.",404);
+  await audit(env,staff,"patient.record.downloaded","patient_record",row.id);
+  return new Response(object.body,{headers:{"content-type":row.mediaType,"content-disposition":`attachment; filename*=UTF-8''${encodeURIComponent(row.displayName)}`,"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
  }
  if(resource==="patients"&&method==="GET"){
   if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
