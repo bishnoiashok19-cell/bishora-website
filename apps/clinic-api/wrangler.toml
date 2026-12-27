@@ -9,3 +9,7 @@ database_id = "REPLACE_WITH_DATABASE_ID"
 
 [vars]
 APP_ENV = "development"\nFIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+
+[[r2_buckets]]
+binding = "PATIENT_RECORDS"
+bucket_name = "REPLACE_WITH_PRIVATE_PATIENT_RECORDS_BUCKET"
