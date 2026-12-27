@@ -199,12 +199,15 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   if(staff.role==="doctor"&&appt.doctorId!==staff.doctorId)return fail("FORBIDDEN","Doctors can only manage their own appointments.",403);
   if(action==="reschedule"){
    const newSlotId=clean(b?.newSlotId,100);if(!newSlotId||newSlotId===appt.slotId)return fail("VALIDATION_ERROR","Choose a different appointment slot.",400);
-   try{await env.DB.batch([
-    env.DB.prepare("UPDATE appointments SET status='cancelled' WHERE tenant_id=? AND id=? AND status='confirmed'").bind(staff.tenantId,appointmentId),
-    env.DB.prepare("INSERT INTO appointments(id,tenant_id,slot_id,doctor_id,service_id,patient_id,source,idempotency_key) SELECT ?,tenant_id,?,doctor_id,service_id,patient_id,'staff',? FROM appointments WHERE tenant_id=? AND id=?").bind(makeId("appt"),newSlotId,makeId("idem"),staff.tenantId,appointmentId),
-    env.DB.prepare("INSERT INTO appointment_reschedule_history(id,tenant_id,appointment_id,previous_slot_id,new_slot_id,reason,actor_staff_id) VALUES(?,?,?,?,?,?,?)").bind(makeId("resh"),staff.tenantId,appointmentId,appt.slotId,newSlotId,reason||null,staff.id)
+   const replacementId=makeId("appt"),rescheduleId=makeId("resh"),idempotency=makeId("idem");
+   let batchResults;
+   try{batchResults=await env.DB.batch([
+    env.DB.prepare("UPDATE appointments SET status='cancelled' WHERE tenant_id=? AND id=? AND status='confirmed' AND NOT EXISTS(SELECT 1 FROM appointment_reschedule_history h WHERE h.tenant_id=appointments.tenant_id AND h.appointment_id=appointments.id)").bind(staff.tenantId,appointmentId),
+    env.DB.prepare("INSERT INTO appointments(id,tenant_id,slot_id,doctor_id,service_id,patient_id,source,idempotency_key) SELECT ?,a.tenant_id,?,a.doctor_id,a.service_id,a.patient_id,'staff',? FROM appointments a WHERE a.tenant_id=? AND a.id=? AND a.status='cancelled' AND NOT EXISTS(SELECT 1 FROM appointment_reschedule_history h WHERE h.tenant_id=a.tenant_id AND h.appointment_id=a.id)").bind(replacementId,newSlotId,idempotency,staff.tenantId,appointmentId),
+    env.DB.prepare("INSERT INTO appointment_reschedule_history(id,tenant_id,appointment_id,previous_slot_id,new_slot_id,reason,actor_staff_id) SELECT ?,?,?, ?,?,?,? WHERE EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=? AND a.id=? AND a.status='cancelled') AND NOT EXISTS(SELECT 1 FROM appointment_reschedule_history h WHERE h.tenant_id=? AND h.appointment_id=?)").bind(rescheduleId,staff.tenantId,appointmentId,appt.slotId,newSlotId,reason||null,staff.id,staff.tenantId,appointmentId,staff.tenantId,appointmentId)
    ])}catch{return fail("SLOT_UNAVAILABLE","New slot is unavailable; the appointment was not rescheduled.",409)}
-   await audit(env,staff,"appointment.rescheduled","appointment",appointmentId);return reply({rescheduled:true});
+   if(!batchResults[1]?.meta?.changes)return fail("CONFLICT","Appointment was already changed or rescheduled. Refresh the appointment list.",409);
+   await audit(env,staff,"appointment.rescheduled","appointment",appointmentId);return reply({rescheduled:true,replacementAppointmentId:replacementId});
   }
   if(action==="cancel"||action==="complete"||action==="no_show"){
    if(action!=="cancel"&&!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins or the assigned doctor can complete appointments.",403);
