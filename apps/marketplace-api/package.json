@@ -1,0 +1,19 @@
+{
+  "name": "@bishora/marketplace-api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply bishora-marketplace-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply bishora-marketplace-db --remote"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261226.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.54.0"
+  }
+}
