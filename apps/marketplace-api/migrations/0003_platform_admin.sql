@@ -99,3 +99,16 @@ INSERT OR IGNORE INTO platform_agent_catalog(slug,display_name,vertical,descript
 ('real-estate-agent','Real Estate Agent','real_estate','Property enquiry and visit scheduling assistance.','draft','system-migration'),
 ('restaurant-agent','Restaurant Agent','restaurant','Restaurant information and reservation enquiry assistance.','draft','system-migration'),
 ('ecommerce-support-agent','Ecommerce Support Agent','ecommerce','Store policy and customer support assistance.','draft','system-migration');
+
+CREATE TABLE IF NOT EXISTS platform_operational_events (
+ id TEXT PRIMARY KEY,
+ severity TEXT NOT NULL CHECK (severity IN ('debug','info','warning','error','critical')),
+ service TEXT NOT NULL,
+ event_code TEXT NOT NULL,
+ message_safe TEXT NOT NULL,
+ correlation_id TEXT,
+ tenant_id TEXT REFERENCES customer_tenants(id) ON DELETE SET NULL,
+ occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_platform_ops_severity_time ON platform_operational_events(severity,occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_platform_ops_correlation ON platform_operational_events(correlation_id);
