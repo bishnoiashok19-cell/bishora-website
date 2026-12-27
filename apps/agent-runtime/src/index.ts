@@ -63,6 +63,7 @@ export interface AgentOutput {
   readonly text: string;
   readonly handoffRequired: boolean;
   readonly citations?: readonly string[];
+  readonly usage?: ModelUsage;
 }
 
 export interface ModelMessage {
@@ -77,6 +78,7 @@ export interface ModelRequest {
   readonly timeoutMs: number;
   /** Host-controlled cancellation; providers must stop network work when aborted. */
   readonly signal?: AbortSignal;
+  readonly temperature?: number;
 }
 
 export interface ModelUsage {
@@ -292,6 +294,7 @@ export async function runAgent(
     return {
       text: response.text,
       handoffRequired: response.finishReason === "refusal",
+      ...(response.usage ? { usage: response.usage } : {}),
     };
   } catch (cause) {
     if (cause instanceof AgentRuntimeError) throw cause;
