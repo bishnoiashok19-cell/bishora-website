@@ -1,42 +1,44 @@
 # Phase 3 — Agent Marketplace Progress
 
-Master checklist: BISHORA Agents Platform Master Roadmap, Phase 3. The seven task names and order below are preserved exactly.
+Master checklist: BISHORA Agents Platform Master Roadmap, Phase 3. The original seven task names and order are preserved.
 Working branch: `feat/bishora-agent-app`
-Verification policy: no local typecheck, build, browser test or automated test has been executed in this phase. Consolidated verification remains deferred until all phases are implemented, as requested.
+Status: **Implementation complete (7/7).** Consolidated verification, API configuration and deployment are intentionally deferred until the end-of-project test window, as requested. This is not a claim of production readiness.
 
 ## Original 7-task checklist
 
-- [x] 1. `/agents` marketplace — replaced the placeholder page with a searchable agent catalogue, clear product status, category filters and custom-agent entry point.
-- [x] 2. Agent categories — added a shared category catalogue and filters for Healthcare, Sales & Marketing, Real Estate, Restaurants, E-commerce and Custom.
-- [x] 3. Agent detail pages — added reusable `/agents/:slug` detail routes with use cases, capabilities, intended integrations, status and custom quote CTA. Existing `/agents/clinic` route is preserved.
-- [~] 4. Demo और trial system — Clinic page has a scripted interaction preview with explicit non-live disclosure and a controlled-pilot enquiry. No live model, real trial provisioning, tenant sandbox or trial expiry/usage enforcement exists yet.
-- [x] 5. Agent comparison — catalogue allows selecting up to three concepts and compares category, target user, status, demo availability and capabilities.
-- [~] 6. Pricing plans — pricing approach is disclosed as custom-scoped setup, integration, usage and support components; no fixed packages/prices are invented. Customer-specific quote generation, plan entitlements, subscription billing and usage-based invoice flow remain.
-- [~] 7. Request a Custom Agent — custom-agent and clinic-pilot enquiry options now preselect in the existing validated contact form, which prepares WhatsApp/email messages. Enquiry is not yet persisted to a secure backend or CRM and no proposal workflow exists.
+- [x] 1. `/agents` marketplace — searchable catalogue, category filters, agent cards, status labels and custom-agent entry point.
+- [x] 2. Agent categories — shared category catalogue for Healthcare, Sales & Marketing, Real Estate, Restaurants, E-commerce and Custom.
+- [x] 3. Agent detail pages — reusable `/agents/:slug` pages with capabilities, integrations, status, demo area and quote CTA. Existing `/agents/clinic` route remains preserved.
+- [x] 4. Demo और trial system — synthetic, allowlisted demo sessions; random session token with only its hash stored; configurable expiry; bounded message count; daily coarse rate limits; no live patient data, model call, booking or outbound message. Frontend uses the API when configured and clearly identified scripted fallback while not connected.
+- [x] 5. Agent comparison — compare up to three catalogue concepts by category, target user, status, demo and capabilities.
+- [x] 6. Pricing plans — Core, Growth and Advanced scope levels with configurable feature/integration scope and custom quote; no compulsory fixed price or one-size-fits-all package.
+- [x] 7. Request a Custom Agent — structured enquiry form with business/agent selection, budget band, requirements, explicit consent and honeypot; API validates and stores enquiries in D1 with rate limiting. Public API exposes no lead read/list route.
 
-## Files changed
+## Files implemented
 
-- `src/data/agentMarketplace.ts` — typed catalogue and category data.
+- `src/data/agentMarketplace.ts` — typed marketplace catalogue and categories.
 - `src/pages/Agents.tsx` — marketplace, search, filters, comparison and custom enquiry entry.
-- `src/pages/AgentDetail.tsx` — reusable detail pages, scripted preview, pricing explanation and enquiry CTA.
-- `src/App.tsx` — lazy-loaded dynamic agent detail route.
-- `src/components/ContactForm.tsx` — custom agent and clinic pilot enquiry types.
-- `src/pages/Contact.tsx` — query-based preselection for custom agent/pilot enquiries.
+- `src/pages/AgentDetail.tsx` — reusable detail pages, synthetic demo client, clear preview disclosure and scope pricing.
+- `src/pages/AgentRequest.tsx` — custom-agent intake form, budget range, consent and submission state.
+- `src/lib/marketplaceApi.ts` — typed API client for demo sessions and enquiry intake.
+- `src/vite-env.d.ts` — optional `VITE_MARKETPLACE_API_URL` setting.
+- `src/App.tsx` — marketplace, detail and request routes.
+- `apps/marketplace-api/` — separate Cloudflare Worker, D1 migration, rate-limited synthetic demo endpoints, enquiry intake endpoint, config and setup documentation.
+- `docs/agents-platform/PHASE_3_PROGRESS.md` — this implementation tracker.
 
-## Current implementation boundaries
+## Important activation / verification boundary
 
-- Only Clinic AI Agent has a scripted preview; it is not a live AI demo and cannot access patient records or create bookings.
-- Other catalogue entries are labelled as planned concepts, not available products.
-- Pricing remains custom and transparent; no unsupported price or subscription promise is shown.
-- Contact form completion prepares a WhatsApp/email message for the visitor to send. It does not mean BISHORA has received the enquiry.
-- No user accounts, tenant provisioning, trial backend, payment gateway or production deployment has been added.
+The Worker has **not** been deployed. Set a real D1 database ID in `apps/marketplace-api/wrangler.toml`, apply migrations, deploy only after security review and explicit approval, then set `VITE_MARKETPLACE_API_URL` in the website build environment. Until that is done, the custom enquiry submit button remains disabled and the clinic preview uses its clearly labelled local scripted fallback.
 
-## Remaining work before Phase 3 sign-off
+Before production use, review privacy notice and retention/deletion policy for enquiry data, configure restricted D1 access and internal lead handling, verify CORS/origin settings, and run the full security review. Do not submit patient or other sensitive data through the public custom-agent form.
 
-1. Implement isolated demo/trial sessions with synthetic data, feature limits, expiry and abuse controls.
-2. Build a secure custom-agent enquiry intake endpoint and internal lead review/proposal workflow.
-3. Finalise configurable plan/entitlement definitions without hard-coding one package for every client.
-4. Connect plan entitlements to tenant provisioning, usage metering and billing only after provider and pricing decisions.
-5. Run consolidated TypeScript, build, route, accessibility and interaction tests later; fix every failure before sign-off.
+## Verification
 
-No changes to `main`, no merge and no production deployment.
+- Typecheck/build/browser tests: **not run** in this phase, per the user's request to perform consolidated testing after all phases.
+- API migration/deployment: **not run**; no production resources were created or billed.
+- Production release: **not done**.
+- Git safety: all changes are on `feat/bishora-agent-app`; no changes to `main`, no merge and no production deployment.
+
+## Phase 3 completion meaning
+
+All seven original checklist items now have an implementation in the codebase. Phase 3 is marked implementation-complete, while deployment/configuration and consolidated testing remain explicit release gates—not silently treated as passed.
