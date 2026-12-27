@@ -99,3 +99,10 @@ Apply migration 0003_platform_admin.sql only in a controlled local/staging envir
 Platform administrator rows must be provisioned out-of-band after verifying the operator's Firebase UID and email. There is deliberately no public admin bootstrap endpoint and no seeded default super-admin. Keep customer Firebase credentials and all provider secrets out of browser code.
 
 Phase 5 remains in progress: frontend, support mutations, subscription management, telemetry ingestion and final security verification are not yet implemented.
+
+
+## Platform Admin UI
+
+The restricted BISHORA Platform Admin interface is available at `/platform-admin` in the web app. It uses Firebase email/password sign-in and then asks the API to validate the identity against the server-side `platform_admins` table. The UI does not grant roles or provision admins.
+
+Current UI areas: overview, tenant directory/search, agent catalogue and lifecycle, manual subscriptions, usage ledger, audit/operational logs and support tickets. Manual subscription records do not collect payments. Initial super-admin provisioning remains an out-of-band operator action.
