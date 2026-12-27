@@ -14,3 +14,6 @@ FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
 [[r2_buckets]]
 binding = "PATIENT_RECORDS"
 bucket_name = "REPLACE_WITH_PRIVATE_PATIENT_RECORDS_BUCKET"
+
+[triggers]
+crons = ["0 * * * *"]
