@@ -43,8 +43,8 @@ function isValidPhone(phone: string): boolean {
 
 async function tenantBySlug(db: D1Database, slug: string) {
   return db.prepare(
-    "SELECT id, slug, name, timezone FROM tenants WHERE slug = ? AND status = 'active' LIMIT 1",
-  ).bind(slug).first<{ id: string; slug: string; name: string; timezone: string }>();
+    "SELECT t.id, t.slug, t.name, t.timezone, COALESCE(p.booking_enabled, 1) AS booking_enabled FROM tenants t LEFT JOIN clinic_profiles p ON p.tenant_id=t.id WHERE t.slug = ? AND t.status = 'active' LIMIT 1",
+  ).bind(slug).first<{ id: string; slug: string; name: string; timezone: string; booking_enabled: number }>();
 }
 
 type AppointmentReplay = { id: string; status: string; created_at: string };
@@ -128,6 +128,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
 
   if (resource === "appointments" && request.method === "POST") {
+    if (tenant.booking_enabled !== 1) return error("BOOKING_DISABLED", "Online appointment booking is not enabled for this clinic.", 403);
     let rawBody: unknown;
     try {
       rawBody = await request.json();
