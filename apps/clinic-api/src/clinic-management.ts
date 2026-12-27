@@ -77,7 +77,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  if(!path.startsWith("/api/clinic/"))return null;
  if(path==="/api/clinic/session"&&method==="GET"){
   const claims=await verify(req,env);if(!claims)return fail("AUTH_REQUIRED","Firebase session is invalid or expired.",401);
-  const rows=await env.DB.prepare("SELECT s.tenant_id AS tenantId,t.slug,t.name AS clinicName,s.role,s.doctor_id AS doctorId FROM clinic_staff s JOIN tenants t ON t.id=s.tenant_id WHERE s.identity_subject=? AND s.status='active' AND t.status='active' ORDER BY t.name").bind(claims.sub).all();
+  const rows=await env.DB.prepare("SELECT s.id AS staffId,s.tenant_id AS tenantId,t.slug,t.name AS clinicName,s.role,s.doctor_id AS doctorId FROM clinic_staff s JOIN tenants t ON t.id=s.tenant_id WHERE s.identity_subject=? AND s.status='active' AND t.status='active' ORDER BY t.name").bind(claims.sub).all();
   return reply({clinics:rows.results});
  }
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
