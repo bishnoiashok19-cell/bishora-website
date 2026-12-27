@@ -82,7 +82,7 @@ export class GeminiGenerateContentAdapter implements ModelProvider {
         })),
         generationConfig: { maxOutputTokens: request.maxOutputTokens, ...(request.temperature !== undefined ? { temperature: request.temperature } : {}) },
       }),
-      signal: request.signal,
+      ...(request.signal ? { signal: request.signal } : {}),
     });
     if (!response.ok) throw new ProviderRequestError("gemini", response.status, "Gemini request failed.", retryableStatus(response.status));
     const body: unknown = await response.json();
