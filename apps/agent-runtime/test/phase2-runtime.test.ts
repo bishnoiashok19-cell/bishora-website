@@ -3,7 +3,8 @@ import {
   OpenAIChatAdapter, GeminiGenerateContentAdapter, ProviderRequestError,
   ModelProviderRegistry, resolveModelSelection, PromptRegistry, assembleSystemPrompt,
   ConversationMemory, TenantKnowledgeBase, estimateCostMicros, UsageMeter,
-  retryDelayMs, withTransientRecovery, HumanHandoffService, splitKnowledgeText, TenantBudgetGuard, BudgetExceededError,\n  AgentRegistry, ToolRegistry, createAgentRuntimeConfig, runAgent,
+  retryDelayMs, withTransientRecovery, HumanHandoffService, splitKnowledgeText, TenantBudgetGuard, BudgetExceededError,
+  AgentRegistry, ToolRegistry, createAgentRuntimeConfig, runAgent,
 } from "../src/index.js";
 import type { AgentDefinition, AgentSession, ConversationRepository, KnowledgeRepository, UsageRepository, HandoffRepository, HandoffRequest } from "../src/index.js";
 
