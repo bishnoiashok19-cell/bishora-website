@@ -117,15 +117,15 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
    const rows=await env.DB.prepare("SELECT channel,recipient_hash AS recipientHash,transactional_allowed AS transactionalAllowed,marketing_allowed AS marketingAllowed,captured_at AS capturedAt,source,revoked_at AS revokedAt FROM clinic_channel_consents WHERE tenant_id=? ORDER BY captured_at DESC LIMIT 200").bind(staff.tenantId).all();
    return reply({consents:rows.results});
   }
-  const b=await body(req),channel=clean(b?.channel,20),recipient=clean(b?.recipient,254),source=clean(b?.source,30)||"staff_record";
+  const b=await body(req),channel=clean(b?.channel,20),recipient=clean(b?.recipient,254),source=clean(b?.source,30)||"staff_record",evidenceRef=clean(b?.evidenceRef,200);
   const transactional=b?.transactionalAllowed===true,marketing=b?.marketingAllowed===true;
-  if(!["email","whatsapp"].includes(channel)||!["web_form","provider_opt_in","staff_record"].includes(source)||(!transactional&&!marketing))return fail("VALIDATION_ERROR","Choose a valid channel and at least one explicit consent purpose.",400);
+  if(!["email","whatsapp"].includes(channel)||!["web_form","provider_opt_in","staff_record"].includes(source)||(!transactional&&!marketing)||evidenceRef.length<3)return fail("VALIDATION_ERROR","Choose a valid channel, consent purpose and evidence reference (e.g. signed form or opt-in timestamp).",400);
   if(channel==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))return fail("INVALID_RECIPIENT","Enter a valid email address.",400);
   if(channel==="whatsapp"&&!/^\+?[1-9][0-9]{6,14}$/.test(recipient))return fail("INVALID_RECIPIENT","Enter a phone number in international format.",400);
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(recipient.trim().toLowerCase()));
   const recipientHash=[...new Uint8Array(digest)].map(v=>v.toString(16).padStart(2,"0")).join("");
-  await env.DB.prepare("INSERT INTO clinic_channel_consents(tenant_id,recipient_hash,channel,transactional_allowed,marketing_allowed,captured_at,source,revoked_at) VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(tenant_id,recipient_hash,channel) DO UPDATE SET transactional_allowed=excluded.transactional_allowed,marketing_allowed=excluded.marketing_allowed,captured_at=excluded.captured_at,source=excluded.source,revoked_at=NULL")
-   .bind(staff.tenantId,recipientHash,channel,transactional?1:0,marketing?1:0,new Date().toISOString(),source).run();
+  await env.DB.prepare("INSERT INTO clinic_channel_consents(tenant_id,recipient_hash,channel,transactional_allowed,marketing_allowed,captured_at,source,revoked_at,evidence_ref) VALUES(?,?,?,?,?,?,?,NULL,?) ON CONFLICT(tenant_id,recipient_hash,channel) DO UPDATE SET transactional_allowed=excluded.transactional_allowed,marketing_allowed=excluded.marketing_allowed,captured_at=excluded.captured_at,source=excluded.source,revoked_at=NULL,evidence_ref=excluded.evidence_ref")
+   .bind(staff.tenantId,recipientHash,channel,transactional?1:0,marketing?1:0,new Date().toISOString(),source,evidenceRef).run();
   await audit(env,staff,"channel.consent.recorded","channel_consent",recipientHash.slice(0,24));
   return reply({saved:true,channel,transactionalAllowed:transactional,marketingAllowed:marketing},201);
  }
@@ -134,7 +134,6 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can revoke channel consent.",403);
   const result=await env.DB.prepare("UPDATE clinic_channel_consents SET transactional_allowed=0,marketing_allowed=0,revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND recipient_hash=?").bind(staff.tenantId,consentRevoke[1]).run();
   if(!result.meta.changes)return fail("CONSENT_NOT_FOUND","Consent record not found.",404);
-  await env.DB.prepare("UPDATE clinic_message_outbox SET status='cancelled',last_error_code='CONSENT_REVOKED',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND status='queued' AND channel IN (SELECT channel FROM clinic_channel_consents WHERE tenant_id=? AND recipient_hash=?)").bind(staff.tenantId,staff.tenantId,consentRevoke[1]).run();
   await audit(env,staff,"channel.consent.revoked","channel_consent",consentRevoke[1].slice(0,24));
   return reply({revoked:true});
  }
