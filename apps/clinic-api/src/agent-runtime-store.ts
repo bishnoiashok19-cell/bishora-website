@@ -1,5 +1,5 @@
 import type { ConversationMessage, ConversationRepository } from "../../agent-runtime/src/conversation-memory.js";
-import type { KnowledgeChunk, KnowledgeDocument, KnowledgeRepository } from "../../agent-runtime/src/knowledge-base.js";
+import { splitKnowledgeText, type KnowledgeChunk, type KnowledgeDocument, type KnowledgeRepository } from "../../agent-runtime/src/knowledge-base.js";
 import type { ModelUsageRecord, UsageRepository } from "../../agent-runtime/src/usage-metering.js";
 import type { AgentEvent, AgentEventRepository } from "../../agent-runtime/src/agent-observability.js";
 import type { HandoffRepository, HandoffRequest, HandoffStatus } from "../../agent-runtime/src/human-handoff.js";
@@ -28,22 +28,43 @@ export class D1ConversationRepository implements ConversationRepository {
 export class D1KnowledgeRepository implements KnowledgeRepository {
   constructor(private readonly db: D1Database) {}
   async search(tenantId: string, query: string, limit: number): Promise<readonly KnowledgeChunk[]> {
-    const terms = query.split(/\s+/).filter((term) => term.length > 2).slice(0,5);
+    const terms = [...new Set(query.toLocaleLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) ?? [])].slice(0,8);
     if (!terms.length) return [];
-    const conditions = terms.map(() => "content LIKE ?").join(" OR ");
-    const statement = this.db.prepare(`SELECT id,tenant_id,title,content,source,updated_at FROM agent_knowledge_documents WHERE tenant_id=? AND (${conditions}) ORDER BY updated_at DESC LIMIT ?`);
-    const result = await statement.bind(tenantId,...terms.map((term) => `%${term.replace(/[%_\\]/g,"")} %`.replace(" %","%")),limit).all<KnowledgeRow>();
-    return result.results.map((row) => ({
-      documentId: row.id, tenantId: row.tenant_id,
-      text: row.content.slice(0,4_000), source: row.source || row.title, score: 1,
-    }));
+    const conditions = terms.map(() => "(LOWER(title) LIKE ? OR LOWER(chunk_text) LIKE ?)").join(" OR ");
+    const bindings = terms.flatMap((term) => [`%${term}%`, `%${term}%`]);
+    const result = await this.db.prepare(
+      `SELECT document_id,tenant_id,title,chunk_text,source,chunk_index
+       FROM agent_knowledge_chunks WHERE tenant_id=? AND (${conditions})
+       ORDER BY updated_at DESC LIMIT ?`,
+    ).bind(tenantId,...bindings,Math.min(Math.max(limit * 4,limit),40)).all<{
+      document_id: string; tenant_id: string; title: string; chunk_text: string; source: string; chunk_index: number;
+    }>();
+    return result.results.map((row) => {
+      const haystack = `${row.title} ${row.chunk_text}`.toLocaleLowerCase();
+      const title = row.title.toLocaleLowerCase();
+      const hits = terms.reduce((score, term) => score + (title.includes(term) ? 3 : haystack.includes(term) ? 1 : 0), 0);
+      return { documentId: row.document_id, tenantId: row.tenant_id, text: row.chunk_text,
+        source: row.source || row.title, score: hits + 1 / (row.chunk_index + 1) };
+    }).sort((a,b) => b.score - a.score).slice(0,Math.min(Math.max(limit,1),10));
   }
   async upsert(document: KnowledgeDocument): Promise<void> {
+    const chunks = splitKnowledgeText(document.content);
     await this.db.prepare("INSERT INTO agent_knowledge_documents (id,tenant_id,title,content,source,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(tenant_id,id) DO UPDATE SET title=excluded.title,content=excluded.content,source=excluded.source,updated_at=excluded.updated_at")
       .bind(document.id,document.tenantId,document.title,document.content,document.source,document.updatedAt).run();
+    await this.db.prepare("DELETE FROM agent_knowledge_chunks WHERE tenant_id=? AND document_id=?")
+      .bind(document.tenantId,document.id).run();
+    if (chunks.length) {
+      const statements = chunks.map((chunk, index) => this.db.prepare(
+        "INSERT INTO agent_knowledge_chunks (tenant_id,document_id,chunk_index,title,chunk_text,source,updated_at) VALUES (?,?,?,?,?,?,?)",
+      ).bind(document.tenantId,document.id,index,document.title,chunk,document.source,document.updatedAt));
+      await this.db.batch(statements);
+    }
   }
   async delete(tenantId: string, documentId: string): Promise<void> {
-    await this.db.prepare("DELETE FROM agent_knowledge_documents WHERE tenant_id=? AND id=?").bind(tenantId,documentId).run();
+    await this.db.batch([
+      this.db.prepare("DELETE FROM agent_knowledge_chunks WHERE tenant_id=? AND document_id=?").bind(tenantId,documentId),
+      this.db.prepare("DELETE FROM agent_knowledge_documents WHERE tenant_id=? AND id=?").bind(tenantId,documentId),
+    ]);
   }
 }
 
