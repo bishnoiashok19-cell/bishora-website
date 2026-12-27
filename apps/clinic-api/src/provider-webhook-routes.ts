@@ -1,32 +1,61 @@
-import { hashProviderEventId, normalizeDeliveryStatus, verifyHmacWebhook } from "./channel-webhooks";
-type WebhookEnv={DB:D1Database;META_WEBHOOK_APP_SECRET?:string;EMAIL_WEBHOOK_SECRET?:string};
+import { hashProviderEventId, verifyHmacWebhook } from "./channel-webhooks";
+type WebhookEnv={DB:D1Database;META_WEBHOOK_APP_SECRET?:string;META_WEBHOOK_VERIFY_TOKEN?:string;EMAIL_WEBHOOK_SECRET?:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
+const hex=(bytes:ArrayBuffer)=>[...new Uint8Array(bytes)].map(v=>v.toString(16).padStart(2,"0")).join("");
+function equal(a:string,b:string){if(a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0}
+async function verifyResend(raw:string,req:Request,secret:string|undefined):Promise<boolean>{
+ if(!secret||raw.length>256000)return false;
+ const id=req.headers.get("svix-id")||"",ts=req.headers.get("svix-timestamp")||"",sig=req.headers.get("svix-signature")||"";
+ if(!id||!/^\d{10}$/.test(ts)||Math.abs(Date.now()/1000-Number(ts))>300)return false;
+ const keyText=secret.startsWith("whsec_")?secret.slice(6):secret;
+ let keyBytes:Uint8Array;try{keyBytes=Uint8Array.from(atob(keyText),c=>c.charCodeAt(0))}catch{return false}
+ const key=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const expected= btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(id+"."+ts+"."+raw)))));
+ return sig.split(" ").some(part=>{const [version,value]=part.split(",");return version==="v1"&&equal(value||"",expected)});
+}
+async function persistStatus(env:WebhookEnv,channel:"email"|"whatsapp",eventId:string,messageId:string,status:"sent"|"delivered"|"read"|"failed"|"undeliverable"){
+ const eventHash=await hashProviderEventId(eventId);
+ const inserted=await env.DB.prepare("INSERT OR IGNORE INTO clinic_provider_webhook_events(id,channel,provider_event_hash) VALUES(?,?,?)").bind("evt_"+eventHash.slice(0,40),channel,eventHash).run();
+ if((inserted.meta?.changes??0)!==1)return false;
+ const outboxStatus=status==="read"?"delivered":status==="undeliverable"?"failed":status;
+ await env.DB.batch([
+  env.DB.prepare("UPDATE clinic_message_outbox SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel=? AND provider_message_id=? AND status IN ('sent','delivered')").bind(outboxStatus,channel,messageId),
+  env.DB.prepare("UPDATE clinic_message_delivery_logs SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel=? AND provider_message_id=?").bind(status,channel,messageId),
+ ]);
+ return true;
+}
 export async function handleProviderWebhook(request:Request,env:WebhookEnv):Promise<Response|null>{
- const path=new URL(request.url).pathname;
+ const url=new URL(request.url),path=url.pathname;
+ if(path==="/api/webhooks/whatsapp"&&request.method==="GET"){
+  const mode=url.searchParams.get("hub.mode"),token=url.searchParams.get("hub.verify_token"),challenge=url.searchParams.get("hub.challenge");
+  if(mode==="subscribe"&&token&&env.META_WEBHOOK_VERIFY_TOKEN&&token===env.META_WEBHOOK_VERIFY_TOKEN&&challenge)return new Response(challenge,{status:200,headers:{"content-type":"text/plain","cache-control":"no-store"}});
+  return json({error:"WEBHOOK_VERIFICATION_FAILED"},403);
+ }
  const channel=path==="/api/webhooks/whatsapp"?"whatsapp":path==="/api/webhooks/email"?"email":null;
  if(!channel)return null;
  if(request.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
- const raw=await request.text();
- if(raw.length>256_000)return json({error:"PAYLOAD_TOO_LARGE"},413);
- const secret=channel==="whatsapp"?env.META_WEBHOOK_APP_SECRET:env.EMAIL_WEBHOOK_SECRET;
- const signature=request.headers.get(channel==="whatsapp"?"x-hub-signature-256":"x-bishora-signature");
- if(!await verifyHmacWebhook(raw,signature,secret))return json({error:"INVALID_SIGNATURE"},401);
- let body:unknown;
- try{body=JSON.parse(raw);}catch{return json({error:"INVALID_JSON"},400);}
- if(!body||typeof body!=="object"||Array.isArray(body))return json({error:"INVALID_EVENT"},400);
- const event=body as Record<string,unknown>;
- // Providers must be configured to deliver this normalized, minimal event envelope.
- const eventId=typeof event.eventId==="string"?event.eventId:"";
- const providerMessageId=typeof event.providerMessageId==="string"?event.providerMessageId:"";
- const status=normalizeDeliveryStatus(event.status);
- if(!eventId||!providerMessageId||!status||eventId.length>200||providerMessageId.length>200)return json({error:"INVALID_EVENT"},400);
- const eventHash=await hashProviderEventId(eventId);
- const inserted=await env.DB.prepare("INSERT OR IGNORE INTO clinic_provider_webhook_events(id,channel,provider_event_hash) VALUES(?,?,?)")
-  .bind("evt_"+eventHash.slice(0,40),channel,eventHash).run();
- if((inserted.meta?.changes??0)!==1)return json({accepted:true,duplicate:true});
- const update=await env.DB.prepare("UPDATE clinic_message_outbox SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel=? AND provider_message_id=? AND status IN ('sent','delivered')")
-  .bind(status==="read"?"delivered":status==="undeliverable"?"failed":status,channel,providerMessageId).run();
- await env.DB.prepare("UPDATE clinic_message_delivery_logs SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel=? AND provider_message_id=?")
-  .bind(status,channel,providerMessageId).run();
- return json({accepted:true,matched: update.meta?.changes??0});
+ const raw=await request.text();if(raw.length>256000)return json({error:"PAYLOAD_TOO_LARGE"},413);
+ if(channel==="whatsapp"){
+  if(!await verifyHmacWebhook(raw,request.headers.get("x-hub-signature-256"),env.META_WEBHOOK_APP_SECRET))return json({error:"INVALID_SIGNATURE"},401);
+  let body:any;try{body=JSON.parse(raw)}catch{return json({error:"INVALID_JSON"},400)}
+  if(body?.object!=="whatsapp_business_account"||!Array.isArray(body.entry))return json({error:"INVALID_META_EVENT"},400);
+  let accepted=0,duplicates=0;
+  for(const entry of body.entry)for(const change of entry.changes||[])for(const status of change.value?.statuses||[]){
+   const eventId=String(status.id||"")+":"+String(status.status||"")+":"+String(status.timestamp||"");
+   const messageId=String(status.id||"");
+   const state=status.status==="sent"?"sent":status.status==="delivered"?"delivered":status.status==="read"?"read":status.status==="failed"?"failed":null;
+   if(!eventId||!messageId||!state)continue;
+   if(await persistStatus(env,"whatsapp",eventId,messageId,state))accepted++;else duplicates++;
+  }
+  return json({accepted,duplicates});
+ }
+ if(!await verifyResend(raw,request,env.EMAIL_WEBHOOK_SECRET))return json({error:"INVALID_SIGNATURE"},401);
+ let body:any;try{body=JSON.parse(raw)}catch{return json({error:"INVALID_JSON"},400)}
+ const eventId=request.headers.get("svix-id")||String(body?.id||"");
+ const messageId=String(body?.data?.email_id||body?.data?.id||"");
+ const type=String(body?.type||"");
+ const state=type==="email.sent"?"sent":type==="email.delivered"?"delivered":type==="email.bounced"||type==="email.failed"?"failed":null;
+ if(!eventId||!messageId||!state)return json({accepted:true,ignored:true});
+ const inserted=await persistStatus(env,"email",eventId,messageId,state);
+ return json({accepted:inserted,duplicate:!inserted});
 }
