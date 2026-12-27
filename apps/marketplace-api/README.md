@@ -77,3 +77,25 @@ The customer workspace routes are mounted from `src/customer-workspace.ts` and r
 - Conversation history and usage views are tenant-scoped read models. Runtime ingestion into these tables is not yet connected; empty views are expected until agent traffic is integrated.
 - Usage amounts are estimates from the usage ledger, not subscription invoices or payment status.
 - Customer API routes are not production-ready until the Firebase project, D1 database, R2 bucket, CORS, privacy/retention and security configuration are supplied and verified.
+
+
+## Platform Admin API (Phase 5 — in progress)
+
+The privileged platform control plane is separate from customer workspace membership. Admin routes require a valid Firebase ID token and a matching active record in platform_admins (Firebase UID and email). A customer owner/admin role is not sufficient.
+
+Current routes:
+- GET /api/platform/admin/session
+- GET /api/platform/admin/overview
+- GET /api/platform/admin/tenants?limit=25&offset=0&q=...
+- GET /api/platform/admin/agents
+- PATCH /api/platform/admin/agents/:slug with visibility (draft, published, paused or archived) and a mandatory reason
+- GET /api/platform/admin/subscriptions (read-only)
+- GET /api/platform/admin/usage
+- GET /api/platform/admin/audit
+- GET /api/platform/admin/support (read-only)
+
+Apply migration 0003_platform_admin.sql only in a controlled local/staging environment after the owner authorizes the consolidated verification phase. Do not run it in production as part of this implementation pass.
+
+Platform administrator rows must be provisioned out-of-band after verifying the operator's Firebase UID and email. There is deliberately no public admin bootstrap endpoint and no seeded default super-admin. Keep customer Firebase credentials and all provider secrets out of browser code.
+
+Phase 5 remains in progress: frontend, support mutations, subscription management, telemetry ingestion and final security verification are not yet implemented.
