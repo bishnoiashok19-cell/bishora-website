@@ -10,6 +10,7 @@ database_id = "REPLACE_WITH_DATABASE_ID"
 [vars]
 APP_ENV = "development"
 FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+OPENAI_MODEL = "gpt-4o-mini"
 
 [[r2_buckets]]
 binding = "PATIENT_RECORDS"
