@@ -38,7 +38,7 @@ async function verifiedClaims(request: Request, env: PlatformEnv): Promise<Claim
   } catch { return null; }
 }
 const rolePermissions: Record<string, string[]> = {
-  platform_super_admin: ["overview:read","tenants:read","agents:read","agents:manage","subscriptions:read","usage:read","logs:read","support:manage"],
+  platform_super_admin: ["overview:read","tenants:read","tenants:manage","agents:read","agents:manage","subscriptions:read","subscriptions:manage","plans:manage","usage:read","usage:manage","logs:read","support:manage"],
   agent_manager: ["overview:read","agents:read","agents:manage","tenants:read"],
   billing_operator: ["overview:read","tenants:read","subscriptions:read","subscriptions:manage","usage:read"],
   support_operator: ["overview:read","tenants:read","support:manage","logs:read"],
@@ -234,5 +234,98 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
     const rows = await env.DB.prepare("SELECT s.id,s.tenant_id AS tenantId,t.business_name AS businessName,s.subject,s.category,s.priority,s.status,s.assigned_admin_id AS assignedAdminId,s.created_at AS createdAt,s.updated_at AS updatedAt FROM platform_support_tickets s LEFT JOIN customer_tenants t ON t.id=s.tenant_id ORDER BY s.updated_at DESC LIMIT 100").all();
     return response({ tickets: rows.results });
   }
+
+  const tenantMatch = url.pathname.match(/^\/api\/platform\/admin\/tenants\/([A-Za-z0-9_-]+)$/);
+  if (tenantMatch && request.method === "GET") {
+    const denied = requirePermission("tenants:read"); if (denied) return denied;
+    const tenant = await env.DB.prepare("SELECT id,business_name AS businessName,business_type AS businessType,contact_email AS contactEmail,contact_phone AS contactPhone,timezone,locale,status,suspended_reason AS suspendedReason,created_at AS createdAt,updated_at AS updatedAt FROM customer_tenants WHERE id=?").bind(tenantMatch[1]).first();
+    if (!tenant) return error("TENANT_NOT_FOUND","Customer tenant was not found.",404);
+    const [members,agents,subscriptions] = await Promise.all([
+      env.DB.prepare("SELECT m.id,m.role,m.status,u.email,u.display_name AS displayName FROM customer_memberships m JOIN customer_users u ON u.id=m.user_id WHERE m.tenant_id=? ORDER BY m.created_at").bind(tenantMatch[1]).all(),
+      env.DB.prepare("SELECT agent_slug AS agentSlug,agent_version AS version,display_name AS displayName,status,assigned_at AS assignedAt FROM customer_purchased_agents WHERE tenant_id=?").bind(tenantMatch[1]).all(),
+      env.DB.prepare("SELECT id,plan_id AS planId,status,starts_at AS startsAt,ends_at AS endsAt FROM platform_subscriptions WHERE tenant_id=? ORDER BY created_at DESC").bind(tenantMatch[1]).all(),
+    ]);
+    return response({tenant,members:members.results,agents:agents.results,subscriptions:subscriptions.results});
+  }
+  if (tenantMatch && request.method === "PATCH") {
+    const denied = requirePermission("tenants:manage"); if (denied) return denied;
+    const body = await request.json().catch(()=>null) as Record<string,unknown>|null;
+    const status = typeof body?.status === "string" ? body.status : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!["active","suspended","closed"].includes(status) || reason.length < 5) return error("VALIDATION_ERROR","A valid tenant status and audit reason are required.",400);
+    const result = await env.DB.prepare("UPDATE customer_tenants SET status=?,suspended_reason=?,updated_at=? WHERE id=?").bind(status,status==="suspended"?reason:null,new Date().toISOString(),tenantMatch[1]).run();
+    if (!result.meta.changes) return error("TENANT_NOT_FOUND","Customer tenant was not found.",404);
+    await recordAudit(env,admin,"tenant.status.changed","tenant",tenantMatch[1],reason,request);
+    return response({updated:true,tenantId:tenantMatch[1],status});
+  }
+  const versionsMatch = url.pathname.match(/^\/api\/platform\/admin\/agents\/([a-z0-9-]+)\/versions$/);
+  if (versionsMatch && request.method === "GET") {
+    const denied = requirePermission("agents:read"); if (denied) return denied;
+    const versions = await env.DB.prepare("SELECT version,release_notes AS releaseNotes,status,created_at AS createdAt,created_by AS createdBy FROM platform_agent_versions WHERE agent_slug=? ORDER BY created_at DESC").bind(versionsMatch[1]).all();
+    return response({versions:versions.results});
+  }
+  if (versionsMatch && request.method === "POST") {
+    const denied = requirePermission("agents:manage"); if (denied) return denied;
+    const body = await request.json().catch(()=>null) as Record<string,unknown>|null;
+    const version = typeof body?.version === "string" ? body.version.trim().slice(0,30) : "";
+    const notes = typeof body?.releaseNotes === "string" ? body.releaseNotes.trim().slice(0,1000) : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!/^\d+\.\d+\.\d+$/.test(version) || reason.length < 5) return error("VALIDATION_ERROR","Use semantic version x.y.z and provide an audit reason.",400);
+    if (!await env.DB.prepare("SELECT slug FROM platform_agent_catalog WHERE slug=?").bind(versionsMatch[1]).first()) return error("AGENT_NOT_FOUND","Agent was not found.",404);
+    const created = await env.DB.prepare("INSERT INTO platform_agent_versions(agent_slug,version,release_notes,created_by) VALUES(?,?,?,?)").bind(versionsMatch[1],version,notes,admin.id).run().catch(()=>null);
+    if (!created?.success) return error("VERSION_EXISTS","Version already exists or could not be created.",409);
+    await env.DB.prepare("UPDATE platform_agent_catalog SET current_version=?,updated_at=?,updated_by=? WHERE slug=?").bind(version,new Date().toISOString(),admin.id,versionsMatch[1]).run();
+    await recordAudit(env,admin,"agent.version.created","agent",versionsMatch[1]+":"+version,reason,request);
+    return response({created:true,agentSlug:versionsMatch[1],version},201);
+  }
+  const notesMatch = url.pathname.match(/^\/api\/platform\/admin\/support\/([A-Za-z0-9_-]+)\/notes$/);
+  if (notesMatch && (request.method === "GET" || request.method === "POST")) {
+    const denied = requirePermission("support:manage"); if (denied) return denied;
+    if (!await env.DB.prepare("SELECT id FROM platform_support_tickets WHERE id=?").bind(notesMatch[1]).first()) return error("TICKET_NOT_FOUND","Support ticket was not found.",404);
+    if (request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT n.id,n.note,n.created_at AS createdAt,a.email AS authorEmail FROM platform_support_notes n JOIN platform_admins a ON a.id=n.author_admin_id WHERE n.ticket_id=? ORDER BY n.created_at").bind(notesMatch[1]).all();
+      return response({notes:rows.results});
+    }
+    const body = await request.json().catch(()=>null) as Record<string,unknown>|null;
+    const note = typeof body?.note === "string" ? body.note.trim().slice(0,2000) : "";
+    if (note.length < 2) return error("VALIDATION_ERROR","Internal note is required.",400);
+    await env.DB.prepare("INSERT INTO platform_support_notes(id,ticket_id,author_admin_id,note) VALUES(?,?,?,?)").bind(makeId("snote"),notesMatch[1],admin.id,note).run();
+    await recordAudit(env,admin,"support.note.created","support_ticket",notesMatch[1],"Internal support note added",request);
+    return response({created:true},201);
+  }
+  if (url.pathname === "/api/platform/admin/plans" && request.method === "PATCH") {
+    const denied = requirePermission("plans:manage"); if (denied) return denied;
+    const body = await request.json().catch(()=>null) as Record<string,unknown>|null;
+    const planId = typeof body?.planId === "string" ? body.planId : "";
+    const name = typeof body?.name === "string" ? body.name.trim().slice(0,100) : "";
+    const amountMinor = Number(body?.amountMinor);
+    const active = body?.active;
+    const entitlements = body?.entitlements && typeof body.entitlements === "object" && !Array.isArray(body.entitlements) ? JSON.stringify(body.entitlements) : "";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!planId || name.length < 2 || !Number.isSafeInteger(amountMinor) || amountMinor < 0 || typeof active !== "boolean" || !entitlements || reason.length < 5) return error("VALIDATION_ERROR","Valid plan fields and audit reason are required.",400);
+    const result = await env.DB.prepare("UPDATE platform_plans SET name=?,amount_minor=?,active=?,entitlements_json=?,updated_at=? WHERE id=?").bind(name,amountMinor,active?1:0,entitlements,new Date().toISOString(),planId).run();
+    if (!result.meta.changes) return error("PLAN_NOT_FOUND","Plan was not found.",404);
+    await recordAudit(env,admin,"plan.updated","plan",planId,reason,request);
+    return response({updated:true,planId});
+  }
+  if (url.pathname === "/api/platform/admin/budgets" && request.method === "GET") {
+    const denied = requirePermission("usage:read"); if (denied) return denied;
+    const rows = await env.DB.prepare("SELECT tenant_id AS tenantId,monthly_limit_minor AS monthlyLimitMinor,currency,updated_at AS updatedAt FROM platform_usage_budgets ORDER BY updated_at DESC").all();
+    return response({budgets:rows.results});
+  }
+  if (url.pathname === "/api/platform/admin/budgets" && request.method === "PUT") {
+    const denied = requirePermission("usage:manage"); if (denied) return denied;
+    const body = await request.json().catch(()=>null) as Record<string,unknown>|null;
+    const tenantId = typeof body?.tenantId === "string" ? body.tenantId : "";
+    const limit = Number(body?.monthlyLimitMinor);
+    const currency = typeof body?.currency === "string' ? body.currency.toUpperCase() : "INR";
+    const reason = typeof body?.reason === "string" ? body.reason.trim().slice(0,300) : "";
+    if (!tenantId || !Number.isSafeInteger(limit) || limit < 0 || !/^[A-Z]{3}$/.test(currency) || reason.length < 5) return error("VALIDATION_ERROR","Valid tenant budget and audit reason are required.",400);
+    if (!await env.DB.prepare("SELECT id FROM customer_tenants WHERE id=?").bind(tenantId).first()) return error("TENANT_NOT_FOUND","Tenant was not found.",404);
+    await env.DB.prepare("INSERT INTO platform_usage_budgets(tenant_id,monthly_limit_minor,currency,updated_by) VALUES(?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET monthly_limit_minor=excluded.monthly_limit_minor,currency=excluded.currency,updated_by=excluded.updated_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(tenantId,limit,currency,admin.id).run();
+    await recordAudit(env,admin,"usage.budget.updated","tenant",tenantId,reason,request);
+    return response({updated:true,tenantId,monthlyLimitMinor:limit,currency});
+  }
+
   return error("NOT_FOUND","Platform admin route not found.",404);
 }
