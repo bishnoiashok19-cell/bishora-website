@@ -857,13 +857,18 @@ describe("migrations and demo seed", () => {
     ).bind("membership_admin", "tenant_demo_1", "user_auth_test", "clinic_admin", "active", null).run();
 
     await db.prepare(
+      "INSERT INTO users (id, identity_provider, identity_subject) VALUES (?, ?, ?)",
+    ).bind("user_doctor_test", "test-oidc", "subject-doctor-test").run();
+    await db.prepare(
       "INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, doctor_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind("membership_doctor", "tenant_demo_1", "user_auth_test", "doctor", "active", "doctor_demo_1").run()
-      .catch(() => undefined);
+    ).bind("membership_doctor", "tenant_demo_1", "user_doctor_test", "doctor", "active", "doctor_demo_1").run();
 
+    await db.prepare(
+      "INSERT INTO users (id, identity_provider, identity_subject) VALUES (?, ?, ?)",
+    ).bind("user_bad_doctor_test", "test-oidc", "subject-bad-doctor-test").run();
     await expect(db.prepare(
       "INSERT INTO tenant_memberships (id, tenant_id, user_id, role, status, doctor_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind("membership_bad_doctor", "tenant_demo_1", "user_auth_test", "doctor", "active", "doctor_demo_2").run())
+    ).bind("membership_bad_doctor", "tenant_demo_1", "user_bad_doctor_test", "doctor", "active", "doctor_demo_2").run())
       .rejects.toThrow();
 
     await db.prepare(
