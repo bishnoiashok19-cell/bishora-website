@@ -37,7 +37,7 @@ export class OpenAIChatAdapter implements ModelProvider {
   async generate(request: ModelRequest): Promise<ProviderResult> {
     const response = await this.fetcher(this.endpoint, {
       method: "POST",
-      headers: { "Authorization": `Bearer ${this.options.apiKey}`, "Content-Type": "application/json", ...this.options.extraHeaders },
+      headers: { ...this.options.extraHeaders, "Authorization": `Bearer ${this.options.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: request.modelKey,
         messages: request.messages,
@@ -73,7 +73,7 @@ export class GeminiGenerateContentAdapter implements ModelProvider {
     const model = encodeURIComponent(request.modelKey);
     const response = await this.fetcher(`${this.endpoint}/${model}:generateContent`, {
       method: "POST",
-      headers: { "x-goog-api-key": this.options.apiKey, "Content-Type": "application/json", ...this.options.extraHeaders },
+      headers: { ...this.options.extraHeaders, "x-goog-api-key": this.options.apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: request.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n") }] },
         contents: request.messages.filter((m) => m.role !== "system").map((m) => ({
