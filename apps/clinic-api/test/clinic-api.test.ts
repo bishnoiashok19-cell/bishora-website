@@ -809,9 +809,9 @@ describe("migrations and demo seed", () => {
       "SELECT type, name FROM sqlite_master WHERE name IN ('users','tenant_memberships','auth_sessions','audit_events','audit_events_no_update','audit_events_no_delete','idx_memberships_user_status','idx_auth_sessions_membership_expiry','idx_audit_tenant_created') ORDER BY type, name",
     ).all<{ type: string; name: string }>();
     expect(identityObjects.results.map((item) => item.name)).toEqual([
-      "audit_events", "audit_events_no_delete", "audit_events_no_update",
-      "auth_sessions", "idx_audit_tenant_created", "idx_auth_sessions_membership_expiry",
-      "idx_memberships_user_status", "tenant_memberships", "users",
+      "idx_audit_tenant_created", "idx_auth_sessions_membership_expiry",
+      "idx_memberships_user_status", "audit_events", "auth_sessions",
+      "tenant_memberships", "users", "audit_events_no_delete", "audit_events_no_update",
     ]);
 
     const tenant = await db.prepare("SELECT id, slug, name, timezone, status FROM tenants WHERE id = 'tenant_demo_1'")
