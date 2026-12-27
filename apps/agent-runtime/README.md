@@ -11,9 +11,7 @@ Provider-neutral runtime primitives for the BISHORA multi-tenant agent platform.
 - Bounded model/tool deadlines with AbortSignal propagation.
 - Explicit runtime configuration and fail-closed feature flags.
 
-This package is a foundation, not a production-ready agent service. It does not
-implement authentication, persistence, tenant repositories, a model SDK, a
-knowledge base, billing, messaging or a production audit sink.
+This package is a foundation, not a production-ready agent service. It does not implement an identity-provider-specific login/SSO flow, production tenant CRUD APIs, a model SDK, a knowledge base, billing, messaging or a deployed production audit sink. The session, identity, RBAC and D1 adapter modules are foundations and must be integrated with the selected identity provider and private routes.
 
 ## Local developer setup
 
@@ -27,9 +25,7 @@ cd apps/agent-runtime
 npm run typecheck
 ```
 
-The repository-wide frontend checks are separate. Run the consolidated
-repository verification only when the project owner requests the planned
-OpenCode test pass.
+The repository-wide frontend checks are separate. The runtime has a Vitest suite; run `npm run check` here. The consolidated GitHub Actions workflow also checks the website and Clinic API.
 
 ## Host integration contract
 
