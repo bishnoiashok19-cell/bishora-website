@@ -72,7 +72,7 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
       env.DB.prepare("SELECT COUNT(*) AS total FROM platform_agent_catalog WHERE visibility='published'").first(),
       env.DB.prepare("SELECT COUNT(*) AS total FROM platform_subscriptions WHERE status IN ('trialing','active')").first(),
       env.DB.prepare("SELECT COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,COALESCE(SUM(output_tokens),0) AS outputTokens,COALESCE(SUM(cost_minor),0) AS recordedCostMinor,MIN(currency) AS currency FROM customer_usage_ledger WHERE occurred_at>=?").bind(new Date(Date.now()-30*86400000).toISOString()).first(),
-      env.DB.prepare("SELECT COUNT(*) AS total FROM platform_operational_events WHERE severity IN ('error','critical') undefined").bind(new Date(Date.now()-30*86400000).toISOString()).first().catch(() => ({ total: null })),
+      env.DB.prepare("SELECT COUNT(*) AS total FROM platform_operational_events WHERE severity IN ('error','critical') AND occurred_at>=?").bind(new Date(Date.now()-30*86400000).toISOString()).first().catch(() => ({ total: null })),
     ]);
     return response({ tenants, publishedAgents: activeAgents, activeSubscriptions: subscriptions, last30DaysUsage: usage, last30DaysErrors: errors, note: "Counts are based on recorded data; missing operational telemetry is not inferred." });
   }
@@ -156,7 +156,8 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
   if (url.pathname === "/api/platform/admin/audit" && request.method === "GET") {
     const denied = requirePermission("logs:read"); if (denied) return denied;
     const rows = await env.DB.prepare("SELECT e.id,e.action,e.resource_type AS resourceType,e.resource_id AS resourceId,e.reason,e.correlation_id AS correlationId,e.created_at AS createdAt,a.email AS actorEmail,a.role AS actorRole FROM platform_audit_events e JOIN platform_admins a ON a.id=e.actor_admin_id ORDER BY e.created_at DESC LIMIT 100").all();
-    return response({ events: rows.results });
+    const operational = await env.DB.prepare("SELECT id,severity,service,event_code AS eventCode,message_safe AS message,correlation_id AS correlationId,tenant_id AS tenantId,occurred_at AS occurredAt FROM platform_operational_events ORDER BY occurred_at DESC LIMIT 100").all();
+    return response({ events: rows.results, operationalEvents: operational.results });
   }
   if (url.pathname === "/api/platform/admin/support" && request.method === "POST") {
     const denied = requirePermission("support:manage"); if (denied) return denied;
