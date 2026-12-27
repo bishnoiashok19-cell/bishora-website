@@ -23,7 +23,7 @@ All authenticated routes require a Firebase ID token in `Authorization: Bearer <
 - `GET /api/clinic/doctors`, `POST /api/clinic/doctors`, `PATCH /api/clinic/doctors` — doctor directory (admin writes).
 - `GET /api/clinic/services`, `POST /api/clinic/services`, `PATCH /api/clinic/services` — services and fee management (admin writes; fee values are minor units, e.g. ₹500 = 50000).
 - `GET /api/clinic/schedules`, `POST /api/clinic/schedules`, `PATCH /api/clinic/schedules` — recurring local-time schedule rules (clinic admin or linked doctor).\n- `POST /api/clinic/schedules/generate` — clinic admin generates up to 32 days of future slots from active rules, skipping past slots and leave/blocked exceptions.\n- `GET /api/clinic/schedules/exceptions`, `POST /api/clinic/schedules/exceptions` — view/create dated doctor exceptions.
-- `GET /api/clinic/appointments`, `PATCH /api/clinic/appointments` — scoped appointment list and cancel/complete/no-show status changes.
+- `GET /api/clinic/appointments`, `PATCH /api/clinic/appointments` — scoped appointment list and cancel/complete/no-show/reschedule actions. Rescheduling creates a replacement appointment in a D1 batch and rejects duplicate reschedules of the same original appointment; verification remains pending.
 - `GET /api/clinic/patients?patientId=...` — restricted patient lookup; doctors can only view patients with an appointment assigned to their linked doctor profile.
 - `POST /api/clinic/staff/invitations` — admin issues a seven-day invitation for doctor/receptionist; doctor invite must be linked to an existing doctor profile.
 - `POST /api/clinic/staff/invitations/accept` — invitee accepts using verified matching Firebase email and one-time token.
@@ -54,7 +54,7 @@ Migrations are committed as source only and have not been applied in this work.
 ## Important limitations still open
 
 - Schedule rules are stored and displayed, but there is no timezone-safe slot-generation worker yet. Existing booking still relies on pre-created slots.
-- Appointment cancellation is available. Atomic rescheduling is not yet safe/complete and must not be treated as available.
+- Appointment cancellation and a guarded reschedule API action are present in source, but the UI does not yet provide a reschedule slot picker and the workflow is unverified. Do not use with real patient bookings until consolidated verification.
 - Consent-based booking/cancellation SMS events are written to the outbox, but no delivery worker or approved SMS/official WhatsApp provider is connected. Nothing is sent.
 - Patient lookup is implemented, but secure patient-document upload/download and a full record lifecycle are not.
 - No malware scanning, text extraction, chunking, embeddings, vector retrieval or clinic Knowledge Base UI is connected.
