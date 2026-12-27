@@ -40,7 +40,7 @@ export default function Agents() {
             <p className="mt-6 max-w-2xl text-lg leading-8 text-ink-200">Explore purpose-built agent concepts. Every deployment is configured around your business, permissions, integrations and budget.</p>
             <div className="mt-9 flex flex-wrap gap-3">
               <Button to="#agent-catalogue" size="lg" iconRight={<ArrowRight className="size-5" />}>Explore agents</Button>
-              <Button to="/contact?service=Custom%20AI%20Agent" size="lg" variant="outlineLight">Request a custom agent</Button>
+              <Button to="/agents/request" size="lg" variant="outlineLight">Request a custom agent</Button>
             </div>
           </div>
           <div className="mt-12 grid max-w-3xl gap-3 sm:grid-cols-3">
@@ -92,7 +92,7 @@ export default function Agents() {
           <div className="mt-10 rounded-3xl border border-brand-200 bg-white p-6 sm:p-8">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-700">Your business, your requirements</p><h3 className="mt-2 text-2xl font-bold text-ink-950">Need something different?</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-ink-600">Tell us your workflow and budget. BISHORA will scope a custom agent instead of forcing you into a fixed package.</p></div>
-              <Button to="/contact?service=Custom%20AI%20Agent" iconRight={<ArrowRight className="size-4" />}>Request a custom agent</Button>
+              <Button to="/agents/request" iconRight={<ArrowRight className="size-4" />}>Request a custom agent</Button>
             </div>
           </div>
         </Container>
@@ -120,7 +120,7 @@ export default function Agents() {
       <section className="bg-ink-950 py-16 text-white">
         <Container className="grid gap-8 md:grid-cols-[1fr_auto] md:items-center">
           <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-300">Pricing and custom scope</p><h2 className="mt-3 text-3xl font-bold text-white">One business. One right-sized solution.</h2><p className="mt-3 max-w-2xl leading-7 text-ink-200">Pricing depends on workflows, integrations, usage and support needs. We do not publish unverified fixed prices or promise integrations that are not ready.</p></div>
-          <Button to="/contact?service=Custom%20AI%20Agent" variant="accent">Discuss your budget <ArrowRight className="size-4" /></Button>
+          <Button to="/agents/request" variant="accent">Discuss your budget <ArrowRight className="size-4" /></Button>
         </Container>
       </section>
     </div>
