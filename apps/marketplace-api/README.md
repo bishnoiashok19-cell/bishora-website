@@ -84,25 +84,30 @@ The customer workspace routes are mounted from `src/customer-workspace.ts` and r
 The privileged platform control plane is separate from customer workspace membership. Admin routes require a valid Firebase ID token and a matching active record in platform_admins (Firebase UID and email). A customer owner/admin role is not sufficient.
 
 Current routes:
-- GET /api/platform/admin/session
-- GET /api/platform/admin/overview
+- GET /api/platform/admin/session and /overview
 - GET /api/platform/admin/tenants?limit=25&offset=0&q=...
-- GET /api/platform/admin/agents
-- PATCH /api/platform/admin/agents/:slug with visibility (draft, published, paused or archived) and a mandatory reason
-- GET /api/platform/admin/subscriptions (read-only)
-- GET /api/platform/admin/usage
-- GET /api/platform/admin/audit
-- GET /api/platform/admin/support (read-only)
+- GET|PATCH /api/platform/admin/tenants/:tenantId — detail (members, purchased agents and subscriptions) and audited lifecycle state (active, suspended, closed).
+- GET|POST /api/platform/admin/agents/:slug/versions — semantic version history and audited release registration.
+- GET /api/platform/admin/agents and POST /api/platform/admin/agents; PATCH /api/platform/admin/agents/:slug for draft/publish/pause/archive; POST /api/platform/admin/agents/:slug/assignments.
+- GET /api/platform/admin/plans and PATCH /api/platform/admin/plans — plan metadata and entitlements (no payment processing).
+- GET|POST /api/platform/admin/subscriptions and PATCH /api/platform/admin/subscriptions/:id — manual entitlement records only; no payments.
+- GET /api/platform/admin/usage and GET|PUT /api/platform/admin/budgets — recorded ledger views and per-tenant monthly budget configuration. Budget enforcement/alerts are not yet connected.
+- GET /api/platform/admin/audit — platform audit and already-ingested redacted operational events.
+- GET|POST /api/platform/admin/support and PATCH /api/platform/admin/support/:id — support ticket lifecycle and assignment.
+- GET|POST /api/platform/admin/support/:ticketId/notes — private platform-admin internal notes.
 
-Apply migration 0003_platform_admin.sql only in a controlled local/staging environment after the owner authorizes the consolidated verification phase. Do not run it in production as part of this implementation pass.
+Database migrations:
+- 0003_platform_admin.sql — platform admin, agent catalogue, plans, subscriptions, audit, support and operational-event tables.
+- 0004_platform_admin_operations.sql — tenant lifecycle, agent versions and usage budgets.
 
-Platform administrator rows must be provisioned out-of-band after verifying the operator's Firebase UID and email. There is deliberately no public admin bootstrap endpoint and no seeded default super-admin. Keep customer Firebase credentials and all provider secrets out of browser code.
+Apply migrations only in a controlled local/staging environment during the owner-authorized consolidated verification phase. Do not run them in production as part of this implementation pass.
 
-Phase 5 remains in progress: frontend, support mutations, subscription management, telemetry ingestion and final security verification are not yet implemented.
-
+Platform administrator rows must be provisioned out-of-band after verifying the operator's Firebase UID and email. There is deliberately no public admin bootstrap endpoint and no seeded default admin. Keep customer Firebase credentials and all provider secrets out of browser code.
 
 ## Platform Admin UI
 
-The restricted BISHORA Platform Admin interface is available at `/platform-admin` in the web app. It uses Firebase email/password sign-in and then asks the API to validate the identity against the server-side `platform_admins` table. The UI does not grant roles or provision admins.
+The restricted BISHORA Platform Admin interface is available at /platform-admin in the web app. It uses Firebase email/password sign-in and then asks the API to validate the identity against the server-side platform_admins table. The UI does not grant roles or provision admins.
 
-Current UI areas: overview, tenant directory/search, agent catalogue and lifecycle, manual subscriptions, usage ledger, audit/operational logs and support tickets. Manual subscription records do not collect payments. Initial super-admin provisioning remains an out-of-band operator action.
+Current UI areas: overview, tenant directory/search and detail panel, tenant lifecycle controls, agent catalogue and lifecycle, manual subscriptions, usage ledger, audit/operational logs and support tickets with an internal-note action. Some newly added API controls (plan editing, budget configuration and agent version management) do not yet have complete dashboard forms.
+
+Phase 5 remains in progress and is not production-ready. Firebase/D1/R2 configuration, secure super-admin provisioning, entitlement enforcement, event ingestion, provider cost ingestion, polished admin UX and consolidated security/testing remain outstanding.
