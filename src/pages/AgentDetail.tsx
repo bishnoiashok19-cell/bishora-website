@@ -39,7 +39,7 @@ export default function AgentDetail() {
               <p className="mt-5 max-w-2xl text-lg leading-8 text-ink-200">{agent.description}</p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <a href="#demo" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-brand-600 px-6 py-3 font-semibold text-white hover:bg-brand-700">Try preview <Sparkles className="size-4" /></a>
-                <Button to="/contact?service=Custom%20AI%20Agent" variant="outlineLight">Request a tailored quote</Button>
+                <Button to="/agents/request" variant="outlineLight">Request a tailored quote</Button>
               </div>
             </div>
             <div className="rounded-3xl border border-white/10 bg-white/5 p-7">
@@ -73,11 +73,11 @@ export default function AgentDetail() {
               </div>
               {preview && <div className="mt-5 rounded-2xl border border-brand-200 bg-white p-5 text-sm leading-6 text-ink-700" role="status">{previewAnswers[preview]}</div>}
               <p className="mt-4 text-xs leading-5 text-ink-500">This is a scripted product preview, not a live AI session. It does not access patient records, send messages or book appointments.</p>
-              <Button to="/contact?service=Clinic%20AI%20Agent%20Pilot" className="mt-6" fullWidth>Request a controlled pilot <ArrowRight className="size-4" /></Button>
+              <Button to="/agents/request?agent=clinic-ai-agent" className="mt-6" fullWidth>Request a controlled pilot <ArrowRight className="size-4" /></Button>
             </> : <>
               <p className="mt-3 text-sm leading-6 text-ink-600">A working demo is not available yet because this agent's workflow is still planned. You can register your interest and discuss a custom build.</p>
               <div className="mt-6 flex items-center gap-3 rounded-xl border border-ink-200 bg-white p-4 text-sm text-ink-600"><Clock3 className="size-5 text-ink-400" /> Demo will be published after workflow and safety testing.</div>
-              <Button to="/contact?service=Custom%20AI%20Agent" className="mt-6" fullWidth>Discuss this agent</Button>
+              <Button to="/agents/request" className="mt-6" fullWidth>Discuss this agent</Button>
             </>}
           </div>
         </Container>
@@ -87,7 +87,10 @@ export default function AgentDetail() {
         <Container>
           <div className="grid gap-8 lg:grid-cols-[1fr_0.8fr] lg:items-center">
             <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-700">Pricing plans</p><h2 className="mt-3 text-3xl font-bold text-ink-950">A quote based on your actual requirements.</h2><p className="mt-4 max-w-2xl leading-7 text-ink-600">There is no one-size-fits-all price. The proposal will separate initial setup, selected integrations, expected AI usage and ongoing support. The final scope and cost are confirmed before any work or subscription begins.</p></div>
-            <div className="rounded-2xl border border-ink-200 bg-white p-6"><h3 className="font-bold text-ink-950">Your quote can include</h3><ul className="mt-4 space-y-3 text-sm text-ink-600">{['One-time design and setup', 'Features and integrations selected', 'Estimated monthly model and channel usage', 'Maintenance and support level'].map((item) => <li key={item} className="flex gap-2"><CheckCircle2 className="size-4 text-brand-700" />{item}</li>)}</ul><Button to="/contact?service=Custom%20AI%20Agent" className="mt-6" fullWidth>Get a custom proposal</Button></div>
+            <div className="grid gap-3">
+              {[{ name: 'Core', detail: 'One focused workflow, essential knowledge and a limited set of approved actions.' }, { name: 'Growth', detail: 'Multiple workflows, selected integrations, staff handoff and usage reporting.' }, { name: 'Advanced', detail: 'Multi-role workflows, deeper integrations, governance and tailored operations.' }].map((plan) => <div key={plan.name} className="rounded-2xl border border-ink-200 bg-white p-5"><div className="flex items-center justify-between gap-3"><h3 className="font-bold text-ink-950">{plan.name} scope</h3><span className="text-xs font-semibold text-brand-700">Custom quote</span></div><p className="mt-2 text-sm leading-6 text-ink-600">{plan.detail}</p></div>)}
+              <div className="rounded-2xl border border-ink-200 bg-white p-6"><h3 className="font-bold text-ink-950">Every proposal is scoped against</h3><ul className="mt-4 space-y-3 text-sm text-ink-600">{['One-time design and setup', 'Features and integrations selected', 'Estimated monthly model and channel usage', 'Maintenance and support level'].map((item) => <li key={item} className="flex gap-2"><CheckCircle2 className="size-4 text-brand-700" />{item}</li>)}</ul><p className="mt-4 text-xs leading-5 text-ink-500">These are scope levels, not compulsory packages. Features can be adjusted to your workflow and budget. No price is charged or implied until a written proposal is approved.</p><Button to="/agents/request" className="mt-6" fullWidth>Request a custom proposal</Button></div>
+            </div>
           </div>
         </Container>
       </section>
