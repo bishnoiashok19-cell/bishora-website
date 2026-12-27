@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createDemoSession, isMarketplaceApiConfigured, sendDemoIntent, type DemoSession } from '../lib/marketplaceApi';
 import { ArrowLeft, ArrowRight, Bot, CheckCircle2, CircleHelp, Clock3, ShieldCheck, Sparkles, Stethoscope } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
@@ -16,7 +17,26 @@ const previewAnswers: Record<string, string> = {
 export default function AgentDetail() {
   const { slug } = useParams();
   const agent = marketplaceAgents.find((item) => item.slug === slug);
-  const [preview, setPreview] = useState<keyof typeof previewAnswers | ''>('');
+  const [preview, setPreview] = useState('');
+  const [demoSession, setDemoSession] = useState<DemoSession | null>(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [demoError, setDemoError] = useState('');
+
+  async function runDemo(intent: keyof typeof previewAnswers) {
+    setDemoBusy(true); setDemoError('');
+    try {
+      if (isMarketplaceApiConfigured() && agent) {
+        const session = demoSession ?? await createDemoSession(agent.slug);
+        if (!demoSession) setDemoSession(session);
+        const result = await sendDemoIntent(session, intent);
+        setPreview(result.answer);
+      } else {
+        setPreview(previewAnswers[intent]);
+      }
+    } catch (cause) {
+      setDemoError(cause instanceof Error ? cause.message : 'Demo unavailable. Please try again.');
+    } finally { setDemoBusy(false); }
+  }
 
   useSeo({
     title: agent ? \`\${agent.name} | BISHORA Agents\` : 'Agent not found | BISHORA',
@@ -67,11 +87,13 @@ export default function AgentDetail() {
             {agent.demoAvailable ? <>
               <p className="mt-3 text-sm leading-6 text-ink-600">Choose a sample question to see the intended workflow.</p>
               <div className="mt-6 grid gap-2">
-                <button type="button" onClick={() => setPreview('hours')} className="rounded-xl border border-ink-200 bg-white p-4 text-left text-sm font-semibold text-ink-800 hover:border-brand-400">What are the clinic hours?</button>
-                <button type="button" onClick={() => setPreview('appointment')} className="rounded-xl border border-ink-200 bg-white p-4 text-left text-sm font-semibold text-ink-800 hover:border-brand-400">I want to request an appointment.</button>
-                <button type="button" onClick={() => setPreview('staff')} className="rounded-xl border border-ink-200 bg-white p-4 text-left text-sm font-semibold text-ink-800 hover:border-brand-400">Can clinic staff help me?</button>
+                <button type="button" onClick={() => void runDemo('hours')} disabled={demoBusy} className="rounded-xl border border-ink-200 bg-white p-4 text-left text-sm font-semibold text-ink-800 hover:border-brand-400">What are the clinic hours?</button>
+                <button type="button" onClick={() => void runDemo('appointment')} disabled={demoBusy} className="rounded-xl border border-ink-200 bg-white p-4 text-left text-sm font-semibold text-ink-800 hover:border-brand-400">I want to request an appointment.</button>
+                <button type="button" onClick={() => void runDemo('staff')} disabled={demoBusy} className="rounded-xl border border-ink-200 bg-white p-4 text-left text-sm font-semibold text-ink-800 hover:border-brand-400">Can clinic staff help me?</button>
               </div>
-              {preview && <div className="mt-5 rounded-2xl border border-brand-200 bg-white p-5 text-sm leading-6 text-ink-700" role="status">{previewAnswers[preview]}</div>}
+              {demoBusy && <p className="mt-4 text-sm text-ink-500" role="status">Preparing your sample response…</p>}
+              {demoError && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-800" role="alert">{demoError}</p>}
+              {preview && <div className="mt-5 rounded-2xl border border-brand-200 bg-white p-5 text-sm leading-6 text-ink-700" role="status">{preview}</div>}
               <p className="mt-4 text-xs leading-5 text-ink-500">This is a scripted product preview, not a live AI session. It does not access patient records, send messages or book appointments.</p>
               <Button to="/agents/request?agent=clinic-ai-agent" className="mt-6" fullWidth>Request a controlled pilot <ArrowRight className="size-4" /></Button>
             </> : <>
