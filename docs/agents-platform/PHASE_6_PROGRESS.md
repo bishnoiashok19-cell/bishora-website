@@ -1,6 +1,6 @@
 # Phase 6 — Clinic AI Agent Progress
 
-Status: IN PROGRESS — initial clinic operations database schema committed; authenticated APIs, dashboards and workflow integrations remain.
+Status: IN PROGRESS — clinic onboarding, authenticated staff operations API and first role-aware workspace UI are implemented in source; integration verification and major workflow modules remain.
 
 ## Canonical Phase 6 checklist (preserved from the owner's roadmap image)
 
@@ -21,20 +21,20 @@ Status: IN PROGRESS — initial clinic operations database schema committed; aut
 
 The audit is based on the current branch source files. “Existing foundation” does not mean the checklist item is complete or production-ready.
 
-| # | Checklist item | Initial finding | Status |
+| # | Checklist item | Current implementation | Status |
 |---|---|---|---|
-| 1 | Clinic onboarding | Generic customer onboarding exists in marketplace API. Clinic business type auto-assigns a pending Clinic AI Agent; no clinic-specific setup flow for clinic profile, doctors, services and schedules was found in the audited files. | Partial foundation |
-| 2 | Clinic Admin Dashboard | Customer Workspace and separate Platform Admin UI exist, but no clinic-specific admin dashboard for managing clinic operations was found in the audited files. | Not implemented |
-| 3 | Doctor Dashboard | No doctor-specific dashboard or authenticated doctor workflow was found in the audited files. | Not implemented |
-| 4 | Receptionist Dashboard | No receptionist-specific dashboard or workflow was found in the audited files. | Not implemented |
-| 5 | Patient appointment booking | Clinic API has public clinic, doctor, service, slot lookup and appointment-create routes; database triggers protect slot booking and idempotency. API currently has no clinic staff/patient authentication. | Partial foundation |
-| 6 | Doctor availability और schedules | API reads pre-created appointment_slots only. Availability rules, schedule generation, leave and exception management are absent from the audited schema/API. | Not implemented |
-| 7 | Services और fees management | API lists active services and fees, but no authenticated create/update/archive management routes or UI were found in the audited files. | Partial read-only foundation |
-| 8 | Appointment cancellation/rescheduling | Cancellation release trigger exists in SQL, but no cancellation/rescheduling HTTP workflow or UI was found in the audited files. | Not implemented |
-| 9 | Patient records और access permissions | Patient records are stored in D1, but the clinic API exposes no authenticated patient-record access layer. Existing Customer Workspace RBAC is not a substitute for clinic doctor/receptionist permissions. | Not implemented |
-| 10 | Appointment notifications | No reminder scheduler or email/SMS/WhatsApp notification delivery is implemented in the audited clinic API. | Not implemented |
-| 11 | Clinic knowledge base | Customer Workspace can upload tenant-private files and list metadata. Extraction, malware scanning, chunking, indexing and clinic-specific retrieval are not connected. | Partial storage foundation |
-| 12 | AI appointment assistant | Clinic product page is a non-interactive preview. Agent Runtime foundation exists, but no clinic model/provider adapter, clinic tools, conversation persistence or end-to-end assistant integration was found in the audited files. | Not implemented |
+| 1 | Clinic onboarding | Firebase-verified clinic tenant/profile/first-admin onboarding; clinic starts with online booking disabled. | Implemented in source; verification pending |
+| 2 | Clinic Admin Dashboard | First role-aware Clinic Workspace at `/clinic-workspace`; profile, doctor/service/schedule views and admin actions. | Partial; not polished/verified |
+| 3 | Doctor Dashboard | Same workspace provides doctor-scoped schedule and appointment views; doctor identity must be linked by admin invitation. | Partial; no separate dashboard polish |
+| 4 | Receptionist Dashboard | Same workspace provides appointment list and cancellation actions; access requires invitation. | Partial; no separate dashboard polish |
+| 5 | Patient appointment booking | Public lookup/create API and slot guard already exist; booking is now rejected when clinic disables online booking. | Partial; still depends on pre-generated slots |
+| 6 | Doctor availability और schedules | Authenticated recurring schedule rules can be created/listed/updated. | Partial; slot generation and leave/exception APIs remain |
+| 7 | Services और fees management | Admin can create/update services and fees; staff can view. | Implemented in source; verification pending |
+| 8 | Appointment cancellation/rescheduling | Authorized cancellation and completion/no-show status changes; reschedule is not safely complete. | Partial |
+| 9 | Patient records और access permissions | Tenant-scoped patient lookup; doctors restricted to their own patient appointments. Patient document lifecycle absent. | Partial |
+| 10 | Appointment notifications | Outbox schema only; no scheduler or provider delivery. | Not implemented |
+| 11 | Clinic knowledge base | Existing customer workspace upload foundation is separate; no clinic KB pipeline or retrieval. | Not implemented |
+| 12 | AI appointment assistant | Agent Runtime exists but no clinic-specific model/tools/conversation/handoff integration. | Not implemented |
 
 ## Implementation constraints
 
@@ -78,6 +78,31 @@ Added a tenant-scoped unique appointment index required by the new composite for
 
 **Not complete:** migration has not been applied or tested; no authenticated routes, clinic onboarding UI, role dashboards, schedule generator, appointment cancel/reschedule API, notifications provider, knowledge retrieval or AI assistant integration has been implemented yet.
 
+## Phase 6 implementation update — authenticated clinic workspace
+
+Committed source changes on `feat/bishora-agent-app`:
+
+- `apps/clinic-api/src/clinic-management.ts`: Firebase ID-token signature/issuer/audience/expiry/verified-email validation; clinic onboarding; clinic session; tenant-scoped active staff identity; role checks; clinic profile; doctor directory; services/fees; recurring schedule rules; appointment listing and status actions; restricted patient lookup; staff invitations and verified one-time-token acceptance; audit events.
+- `apps/clinic-api/src/index.ts`: mounts clinic management routes, allows PATCH and the tenant header, and blocks public appointment creation when online booking is disabled.
+- `apps/clinic-api/migrations/0003_clinic_operations.sql`: clinic operational tables and audit/history foundations.
+- `apps/clinic-api/migrations/0004_clinic_staff_invitations.sql`: expiring hashed staff invitation records.
+- `src/pages/ClinicWorkspace.tsx`: first clinic operations UI with onboarding, clinic admin controls, doctor/receptionist role-aware views, services/fees, schedules, appointments, patient lookup and staff invitations.
+- `src/App.tsx`: adds `/clinic-workspace`.
+- `apps/clinic-api/README.md`: API, environment configuration, limitations and safety notes.
+
+## Remaining Phase 6 work
+
+1. Add timezone-safe slot generation from schedules, schedule exceptions and overlap checks.
+2. Complete atomic appointment rescheduling and appointment notification outbox events.
+3. Add patient record document storage/download with private R2, authorization, audit, retention and deletion controls.
+4. Build clinic Knowledge Base upload, malware scanning, extraction, chunking, indexing and tenant-filtered retrieval.
+5. Connect Agent Runtime to clinic-approved tools, appointment availability/booking, conversation persistence, explicit action confirmation and human handoff.
+6. Add actual notification worker and provider adapters only after explicit approval (official WhatsApp Business Platform for WhatsApp).
+7. Complete doctor/receptionist dashboard polish, staff access management and onboarding validation.
+8. Add security/privacy review, rate limiting, abuse controls and consent/retention policies.
+9. Perform the single consolidated tests/typecheck/build/migration/security verification only after the remaining implementation is complete, per owner instruction.
+10. No production release or deployment without separate approval.
+
 ## Current verification state
 
-No Phase 6 tests, typechecks, builds, local/remote migrations, live integrations or deployments have been run. Migration 0003 is committed as source only and remains unapplied/unverified.
+No Phase 6 tests, typechecks, builds, local/remote migrations, live integrations or deployments have been run. Migrations 0003 and 0004 are committed as source only and remain unapplied/unverified. Frontend/API compatibility is not verified.
