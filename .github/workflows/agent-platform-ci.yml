@@ -1,0 +1,48 @@
+name: BISHORA Agent Platform CI
+
+on:
+  push:
+    branches:
+      - feat/bishora-agent-app
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bishora-agent-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated development branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install website dependencies
+        run: npm install
+
+      - name: Typecheck and build website
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Install and verify agent runtime
+        working-directory: apps/agent-runtime
+        run: |
+          npm install
+          npm run check
+
+      - name: Install and verify clinic API
+        working-directory: apps/clinic-api
+        run: |
+          npm install
+          npm run check
