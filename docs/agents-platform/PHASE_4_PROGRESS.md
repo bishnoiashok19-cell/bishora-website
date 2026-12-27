@@ -44,6 +44,13 @@ Status: IMPLEMENTATION FOUNDATION BUILT — configuration and consolidated tests
 - Updated `apps/marketplace-api/wrangler.toml` with Firebase project and private R2 binding placeholders.
 - Added `.env.customer-workspace.example` and updated Marketplace API setup documentation.
 
+## Additional Phase 4 completion work added
+
+- Customer Workspace now supports multiple tenant memberships with an explicit workspace chooser instead of silently selecting the first tenant.
+- Team permissions can be changed from the dashboard for active non-owner members.
+- Team invitation acceptance is exposed in the dashboard; backend enforces verified invited email, expiry, token hash and one-time acceptance.
+- These additions are implementation-only; they have not been executed or verified in a browser/API test.
+
 ## Eight-item implementation status (not test status)
 
 | # | Approved task | Implementation status | Remaining dependency / boundary |
@@ -88,3 +95,16 @@ Final consolidated testing must include:
 - Never edit, merge, rebase or deploy `main`.
 - No production deployment, paid provider activation or real customer/patient data use without explicit approval.
 - Do not mark a task tested/verified until the consolidated test run is actually performed and results are recorded.
+
+
+## Phase 4 completion decision
+
+**Status: implementation substantially complete; Phase 4 is NOT fully closed yet.**
+
+The eight approved checklist areas now have frontend/backend implementation. The phase cannot be marked fully complete until the required external configuration and integrations are available and the consolidated tests pass. In particular, Firebase project settings, D1 database ID/migrations, R2 bucket, email delivery, knowledge processing, runtime conversation/usage ingestion and real billing are not live-connected. Some of these are cross-phase or commercial dependencies, but they remain visible here so no one mistakes scaffolding for a live service.
+
+Do not mark Phase 4 as complete/production-ready until:
+1. All required staging configuration is supplied and connected.
+2. All eight workflows are exercised end-to-end with synthetic accounts and tenant data.
+3. Security tests pass for tenant isolation, roles, token verification and invitation replay.
+4. The user reviews and approves the staging result before production.
