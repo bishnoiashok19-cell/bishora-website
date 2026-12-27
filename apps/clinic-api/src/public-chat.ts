@@ -93,7 +93,9 @@ export async function handlePublicChat(request: Request, env: ChatEnv): Promise<
       env.DB.prepare("UPDATE clinic_chat_sessions SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND tenant_id=?")
         .bind(session.id, session.tenantId),
     ]);
-    const generated = await generateClinicChatReply(env, session.tenantId, session.id, message);
+    let generated: { text: string; automated: boolean };
+    try { generated = await generateClinicChatReply(env, session.tenantId, session.id, message); }
+    catch { generated = { text: "Aapka message clinic team ko mil gaya hai. Kripya staff ke reply ka intezar karein.", automated: false }; }
     const assistantMessageId = makeId();
     await env.DB.batch([
       env.DB.prepare("INSERT INTO clinic_chat_messages(id,tenant_id,session_id,direction,body) VALUES(?,?,?,'system',?)")
