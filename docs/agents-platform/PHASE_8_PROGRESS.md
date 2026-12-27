@@ -57,10 +57,22 @@ Security:
 - Billing reads are tenant-scoped; write actions are audited.
 - No card data is collected or stored by BISHORA.
 
+## Plan limits and quota enforcement (source only)
+
+A first server-side quota slice has now been added on `feat/bishora-agent-app`:
+
+- Customer knowledge uploads enforce the effective plan's `knowledgeDocuments` limit before storing a file.
+- Team invitations enforce the `teamMembers` limit using active memberships plus unexpired pending invitations.
+- Platform-admin agent assignments enforce the effective plan's `agents` limit and do not double-count an already assigned agent.
+- Effective entitlements come from the tenant's current trialing/active/past-due subscription; if no current subscription exists, the active Free plan is used as the baseline.
+- Rejections return `PLAN_LIMIT_REACHED`; no overage charge or automatic upgrade is attempted.
+
+This is source implementation only. Monthly message/request quota enforcement is not yet connected to an atomic runtime reservation path, and channel-specific quotas/overage policy remain open. No tests, typechecks, builds or migrations were run.
+
 ## Remaining implementation
 
 1. Monthly/yearly paid subscription lifecycle and proration rules.
-2. Plan entitlement/quota enforcement across agent runtime, channels, knowledge documents, seats and usage—not just display.
+2. Complete plan entitlement/quota enforcement: monthly message/request limits with atomic runtime reservations, channel-specific quotas and any approved overage policy. Knowledge-document, team-member and agent-assignment hard limits are now implemented in source only.
 3. Approved Razorpay/other payment gateway adapter, order creation, signature verification and secrets.
 4. Invoice generation, tax/GST rules, PDF/email delivery, credit notes/refunds and invoice numbering policy.
 5. Renewal scheduler and verified recurring-payment lifecycle.
