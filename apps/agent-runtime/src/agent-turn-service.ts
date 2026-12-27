@@ -68,6 +68,7 @@ export class AgentTurnService {
     const started = this.deps.now?.() ?? new Date();
     const agent = this.deps.agents.get(session.agentId);
     if (!agent?.enabled) throw new AgentRuntimeError("Agent is unavailable.", "AGENT_DISABLED");
+    if (!agent.allowedRoles.includes(session.principal.role)) throw new AgentRuntimeError("Role cannot use this agent.", "ROLE_NOT_ALLOWED");
     if (!session.tenantId || session.tenantId !== session.principal.tenantId) {
       throw new AgentRuntimeError("Verified tenant context is required.", "TENANT_CONTEXT_REQUIRED");
     }
