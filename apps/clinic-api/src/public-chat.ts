@@ -36,8 +36,9 @@ export async function handlePublicChat(request: Request, env: ChatEnv): Promise<
   if (sessionMatch && request.method === "POST") {
     const slug = sessionMatch[1];
     const origin = request.headers.get("Origin") || "";
-    if (!origin || origin !== url.origin && !/^https?:\/\//.test(origin)) {
-      return fail("ORIGIN_REQUIRED", "A valid website origin is required.", 403);
+    const allowedOrigins = new Set(["https://bishora.com", "https://www.bishora.com", "http://localhost:5173"]);
+    if (!allowedOrigins.has(origin)) {
+      return fail("ORIGIN_NOT_ALLOWED", "This website origin is not allowed to start clinic chat.", 403);
     }
     const clinic = await env.DB.prepare(
       "SELECT id,name FROM tenants WHERE slug=? AND status='active' LIMIT 1",
