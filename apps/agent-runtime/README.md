@@ -64,3 +64,24 @@ retrying.
   confirmation.
 - Clinic agents must not diagnose, prescribe or replace emergency care.
 - Development and automated tests must use synthetic customer/patient data.
+
+## Phase 2 runtime capabilities (implementation foundation)
+
+- Provider registry and server-side REST adapters for OpenAI Chat Completions and Gemini generateContent.
+- Tenant allowlisted model selection with model output-token bounds.
+- Versioned prompt templates and bounded context assembly. Business facts are explicitly labelled untrusted reference data.
+- Tenant-scoped conversation-memory interfaces and D1 persistence.
+- Tenant-scoped knowledge document ingestion and keyword retrieval. This is a baseline retrieval implementation, not embeddings/vector search.
+- Token usage/cost estimation and D1 metering records.
+- Tenant-scoped operational event logging and bounded transient retry helper.
+- Human handoff lifecycle with tenant-scoped D1 persistence.
+
+### Integration and deployment boundaries
+
+- Provider adapters require server-side API secrets and have not been connected to a deployed secret store.
+- Model pricing is supplied by trusted configuration; pricing values must be reviewed and refreshed before billing use.
+- Keyword retrieval is not semantic/vector retrieval and needs relevance evaluation before production use.
+- Prompt templates, conversation records, knowledge records, usage and events have D1 schema/adapters, but no production database migration has been run.
+- Human handoff persistence exists; staff notifications, assignment UI and SLA escalation are not implemented.
+- Tool calling remains a guarded domain tool registry; model-native tool-call orchestration and multi-step loop are not implemented yet.
+- Do not enable runtime feature flags in production until the host API routes, identity integration, tests, observability and billing safeguards are complete.
