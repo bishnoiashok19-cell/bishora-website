@@ -417,6 +417,8 @@ export function ContactForm({ initialService = '' }: ContactFormProps) {
                 {name}
               </option>
             ))}
+            <option value="Custom AI Agent">Custom AI Agent</option>
+            <option value="Clinic AI Agent Pilot">Clinic AI Agent Pilot</option>
             <option value="Multiple services">Multiple services</option>
             <option value="Something else">Something else</option>
           </select>
