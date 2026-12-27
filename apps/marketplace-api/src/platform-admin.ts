@@ -310,8 +310,9 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
   }
   if (url.pathname === "/api/platform/admin/budgets" && request.method === "GET") {
     const denied = requirePermission("usage:read"); if (denied) return denied;
-    const rows = await env.DB.prepare("SELECT tenant_id AS tenantId,monthly_limit_minor AS monthlyLimitMinor,currency,updated_at AS updatedAt FROM platform_usage_budgets ORDER BY updated_at DESC").all();
-    return response({budgets:rows.results});
+    const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),1)).toISOString();
+    const rows = await env.DB.prepare("SELECT b.tenant_id AS tenantId,b.monthly_limit_minor AS monthlyLimitMinor,b.currency,b.updated_at AS updatedAt,COALESCE(u.recordedCostMinor,0) AS recordedCostMinor,CASE WHEN COALESCE(u.recordedCostMinor,0)>=b.monthly_limit_minor THEN 1 ELSE 0 END AS limitReached FROM platform_usage_budgets b LEFT JOIN (SELECT tenant_id,SUM(cost_minor) AS recordedCostMinor FROM customer_usage_ledger WHERE occurred_at>=? GROUP BY tenant_id) u ON u.tenant_id=b.tenant_id ORDER BY b.updated_at DESC").bind(monthStart).all();
+    return response({budgets:rows.results,periodStart:monthStart,costBasis:"recorded_usage_ledger_only",note:"Limit flags use recorded ledger amounts only; they do not block API usage or send alerts."});
   }
   if (url.pathname === "/api/platform/admin/budgets" && request.method === "PUT") {
     const denied = requirePermission("usage:manage"); if (denied) return denied;
