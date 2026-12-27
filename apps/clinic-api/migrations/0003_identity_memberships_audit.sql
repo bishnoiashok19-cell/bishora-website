@@ -53,7 +53,7 @@ CREATE TABLE audit_events (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  actor_role TEXT NOT NULL CHECK (actor_role IN ('clinic_admin','doctor','receptionist','business_owner','staff','agent','system','platform_operator')),
+  actor_role TEXT NOT NULL CHECK (actor_role IN ('clinic_admin','doctor','receptionist','business_owner','staff','user','agent','system','platform_operator')),
   action TEXT NOT NULL,
   entity_type TEXT NOT NULL,
   entity_id TEXT,
