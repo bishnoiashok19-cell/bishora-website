@@ -1,4 +1,5 @@
-type ChatEnv = { DB: D1Database };
+import { generateClinicChatReply } from "./ai-chat";
+type ChatEnv = { DB: D1Database; OPENAI_API_KEY?: string; OPENAI_MODEL?: string };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
 });
@@ -92,7 +93,15 @@ export async function handlePublicChat(request: Request, env: ChatEnv): Promise<
       env.DB.prepare("UPDATE clinic_chat_sessions SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND tenant_id=?")
         .bind(session.id, session.tenantId),
     ]);
-    return json({ accepted: true, messageId, status: "received", replyPending: true }, 202);
+    const generated = await generateClinicChatReply(env, session.tenantId, session.id, message);
+    const assistantMessageId = makeId();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO clinic_chat_messages(id,tenant_id,session_id,direction,body) VALUES(?,?,?,'system',?)")
+        .bind(assistantMessageId, session.tenantId, session.id, generated.text),
+      env.DB.prepare("UPDATE clinic_chat_sessions SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),status=? WHERE id=? AND tenant_id=?")
+        .bind(generated.automated ? "open" : "waiting_for_human", session.id, session.tenantId),
+    ]);
+    return json({ accepted: true, messageId, status: generated.automated ? "answered" : "waiting_for_human", replyPending: false }, 202);
   }
   return fail("METHOD_NOT_ALLOWED", "Method not allowed.", 405);
 }
