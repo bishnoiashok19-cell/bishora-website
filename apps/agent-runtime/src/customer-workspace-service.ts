@@ -49,8 +49,9 @@ export class CustomerWorkspaceService {
   ): Promise<BusinessProfile> {
     assertCustomerWorkspacePermission(session, "profile:write");
     validateBusinessProfileInput(input);
-    return assertTenantScope(session, (await this.repository.updateBusinessProfile(session, input)).tenantId),
-      await this.repository.updateBusinessProfile(session, input);
+    const updated = await this.repository.updateBusinessProfile(session, input);
+    assertTenantScope(session, updated.tenantId);
+    return updated;
   }
 
   async listPurchasedAgents(session: CustomerSession): Promise<readonly PurchasedAgent[]> {
