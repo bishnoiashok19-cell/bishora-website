@@ -79,9 +79,16 @@ export interface ModelRequest {
   readonly signal?: AbortSignal;
 }
 
+export interface ModelUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly totalTokens: number;
+}
+
 export interface ModelResponse {
   readonly text: string;
   readonly finishReason: "stop" | "length" | "refusal" | "error";
+  readonly usage?: ModelUsage;
 }
 
 export interface ModelProvider {
@@ -303,3 +310,12 @@ export * from "./session.js";
 export * from "./audit.js";
 
 export * from "./providers.js";
+
+export * from "./provider-adapters.js";
+export * from "./model-selection.js";
+export * from "./prompts.js";
+export * from "./conversation-memory.js";
+export * from "./knowledge-base.js";
+export * from "./usage-metering.js";
+export * from "./agent-observability.js";
+export * from "./human-handoff.js";
