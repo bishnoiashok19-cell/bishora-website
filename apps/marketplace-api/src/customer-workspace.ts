@@ -24,7 +24,7 @@ async function principal(req:Request,env:CustomerEnv):Promise<Principal|null>{
  const c=await claimsFor(req,env);if(!c)return null;
  const u=await env.DB.prepare("SELECT id FROM customer_users WHERE firebase_uid=?").bind(c.sub).first<{id:string}>();if(!u)return null;
  const t=new URL(req.url).searchParams.get("tenantId")||req.headers.get("X-Bishora-Tenant")||"";if(!t)return null;
- const m=await env.DB.prepare("SELECT id,tenant_id AS tenantId,role,status FROM customer_memberships m JOIN customer_tenants t ON t.id=m.tenant_id WHERE m.user_id=? AND m.tenant_id=? AND t.status='active'").bind(u.id,t).first<{id:string;tenantId:string;role:Principal["role"];status:string}>();
+ const m=await env.DB.prepare("SELECT m.id,m.tenant_id AS tenantId,m.role,m.status FROM customer_memberships m JOIN customer_tenants t ON t.id=m.tenant_id WHERE m.user_id=? AND m.tenant_id=? AND t.status='active'").bind(u.id,t).first<{id:string;tenantId:string;role:Principal["role"];status:string}>();
  return m?.status==="active"?{userId:u.id,tenantId:m.tenantId,membershipId:m.id,role:m.role}:null;
 }
 const audit=(e:CustomerEnv,p:Principal,a:string,t:string,r:string)=>e.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(id("aud"),p.tenantId,p.userId,a,t,r).run();
