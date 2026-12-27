@@ -1,6 +1,6 @@
 # Phase 5 — BISHORA Admin Dashboard Progress
 
-Status: IN PROGRESS — platform admin control-plane backend foundation added. No tests, typechecks, builds, migrations or deployment have been run.
+Status: IN PROGRESS — backend control-plane foundations and an initial Admin Dashboard UI have been added. No tests, typechecks, builds, migrations or deployment have been run.
 
 ## Canonical Phase 5 checklist (exactly as approved)
 
@@ -78,11 +78,21 @@ Status: IN PROGRESS — platform admin control-plane backend foundation added. N
 - GET /api/platform/admin/overview — tenant, published-agent, subscription and recorded usage summary.
 - GET /api/platform/admin/tenants — paginated/searchable tenant directory.
 - GET /api/platform/admin/agents — catalog listing.
+- POST /api/platform/admin/agents — create a new catalogue entry as draft.
 - PATCH /api/platform/admin/agents/:slug — role-protected draft/publish/pause/archive visibility change with mandatory reason and audit event.
-- GET /api/platform/admin/subscriptions — read-only subscription listing.
+- POST /api/platform/admin/agents/:slug/assignments — assign a published agent to a tenant with audit.
+- GET /api/platform/admin/subscriptions and /plans — subscription and active plan listings.
+- POST /api/platform/admin/subscriptions and PATCH /:id — audited manual subscription records/status changes; no payment is collected.
 - GET /api/platform/admin/usage — recorded ledger aggregation by tenant, agent and provider.
 - GET /api/platform/admin/audit — platform admin audit events.
 - GET /api/platform/admin/support — support ticket listing.
+- POST /api/platform/admin/support and PATCH /:id — create/update support ticket, with audit.
+
+### Admin Dashboard UI
+- Added `/platform-admin` route and Firebase sign-in screen.
+- Server-side session verification gates the workspace; UI navigation is filtered by returned permissions.
+- Overview, customer search/list, agent catalogue/create/publish/pause/archive/assign, subscription create/status change, usage, audit/error events and support ticket create/update screens.
+- UI actions call protected APIs; no client-side role grants access.
 
 ### Database foundation
 - Added migration 0003_platform_admin.sql for platform admins, agent catalog, plans, subscriptions, platform audit events, support tickets/notes and redacted operational event metadata.
@@ -90,13 +100,14 @@ Status: IN PROGRESS — platform admin control-plane backend foundation added. N
 - Platform admin accounts must be provisioned out-of-band after Firebase UID verification. Migration intentionally does not create a default super-admin.
 
 ### Still incomplete within Phase 5
-- Admin Dashboard frontend and navigation.
+- Tenant detail view and lifecycle/support profile actions (directory/search is implemented only).
 - Secure initial super-admin provisioning procedure and operational runbook.
-- Tenant detail/support ticket create-update-assignment workflows.
-- Subscription create/update and entitlement enforcement (read-only list exists only).
+- Support ticket assignment UI and internal notes; ticket create/status/priority API is implemented.
+- Subscription entitlement enforcement into customer agent access and plan editing; manual subscription records/status changes are implemented, but no payment integration.
 - Operational error-event ingestion pipeline and severity/time filters.
-- Agent assignment/version management and publish/pause UI confirmation.
+- Agent version lifecycle and bulk assignment management; basic published-agent assignment and catalog lifecycle controls are implemented.
 - Provider cost ingestion, model/API spend drill-down and budget alerts.
 - End-to-end RBAC, security, tenant-isolation and UI verification during the final consolidated test pass.
+- Firebase project/API URL configuration and out-of-band first super-admin provisioning.
 
 No Phase 5 checklist item is marked fully complete yet.
