@@ -35,7 +35,7 @@ export async function getClinicPhase10Analytics(
   if (principal.role !== "clinic_admin") throw new Error("ANALYTICS_ADMIN_REQUIRED");
   validatePeriod(period);
   const tenantId = principal.tenantId;
-  const [performance, usage, handoffs, conversations, appointmentFunnel, errors] = await Promise.all([
+  const [performance, usage, handoffs, conversations, appointmentFunnel, errors, toolPerformance] = await Promise.all([
     db.prepare(
       `SELECT agent_id AS agentId,
         COUNT(*) AS runs,
@@ -67,6 +67,22 @@ export async function getClinicPhase10Analytics(
     db.prepare(
       "SELECT error_code AS errorCode,COUNT(*) AS total,MAX(occurred_at) AS lastSeen FROM agent_events WHERE tenant_id=? AND event_type='run.failed' AND occurred_at>=? AND occurred_at<? GROUP BY error_code ORDER BY total DESC LIMIT 100",
     ).bind(tenantId, period.start, period.end).all<{ errorCode: string | null; total: number; lastSeen: string }>(),
+    db.prepare(
+      `SELECT agent_id AS agentId,json_extract(metadata_json,'$.toolId') AS toolId,
+        COUNT(*) AS calls,
+        SUM(CASE WHEN event_type='tool.completed' THEN 1 ELSE 0 END) AS completed,
+        SUM(CASE WHEN event_type='tool.failed' THEN 1 ELSE 0 END) AS failed,
+        AVG(duration_ms) AS averageDurationMs,
+        MAX(duration_ms) AS maxDurationMs
+       FROM agent_events
+       WHERE tenant_id=? AND occurred_at>=? AND occurred_at<?
+         AND event_type IN ('tool.completed','tool.failed')
+       GROUP BY agent_id,json_extract(metadata_json,'$.toolId')
+       ORDER BY calls DESC LIMIT 200`,
+    ).bind(tenantId, period.start, period.end).all<{
+      agentId: string; toolId: string | null; calls: number; completed: number;
+      failed: number; averageDurationMs: number | null; maxDurationMs: number | null;
+    }>(),
   ]);
   const eventTypes = new Map(appointmentFunnel.results.map((row) => [row.eventType, row.total]));
   const slotSearches = eventTypes.get("appointment_slot_search") ?? 0;
@@ -79,8 +95,10 @@ export async function getClinicPhase10Analytics(
       ...row,
       successRate: row.runs ? row.completed / row.runs : null,
       failureRate: row.runs ? row.failed / row.runs : null,
-      p95DurationMs: null,
-      note: "Percentile latency is not computed by this D1 aggregate.",
+    })),
+    toolPerformance: toolPerformance.results.map((row) => Object.freeze({
+      ...row,
+      failureRate: row.calls ? row.failed / row.calls : null,
     })),
     conversations: {
       conversationsWithMessages: conversations?.total ?? 0,
