@@ -81,7 +81,7 @@ The seven-item view below is the current progress summary. "Partial" means sourc
 | 4 | Invoice generation and history | PARTIAL | Invoice/payment tables and tenant-scoped history API/UI exist. Actual invoice issuance, invoice numbering policy, tax/GST rules, PDF/email delivery, refunds and credit notes remain. |
 | 5 | Automatic renewal | NOT COMPLETE | No recurring payment mandate or renewal scheduler is connected. The new hourly lifecycle job does not charge or renew subscriptions. |
 | 6 | Failed-payment retry and recovery | NOT COMPLETE | Payment-attempt schema can store outcomes, but verified provider webhooks, retry schedule, dunning, grace-period recovery and suspension flow are not connected. |
-| 7 | Automatic upgrade/downgrade application | PARTIAL | Upgrade/downgrade requests are recorded. Downgrades now have a scheduled period-boundary application path; upgrades remain pending verified payment confirmation. |
+| 7 | Automatic upgrade/downgrade application | PARTIAL | Upgrade/downgrade requests are recorded. Downgrades have a scheduled period-boundary application path anchored to the previous period end; upgrades remain pending verified payment confirmation. |
 
 ### New source implementation — scheduled lifecycle housekeeping
 
@@ -138,3 +138,24 @@ For the seven items in the owner's latest Phase 8 progress screenshot:
 - Partially implemented in source: **4 of 7** (subscription lifecycle, plan limits/quotas, invoice/history foundation, upgrade/downgrade controls).
 - Not complete / externally blocked: **3 of 7** (payment gateway, automatic paid renewal, failed-payment recovery).
 - The source-only hardening above improves trial uniqueness and billing-period date coverage; it does not change those completion counts.
+
+
+## Additional implementation — atomic monthly message quota
+
+- Added `0007_atomic_message_quotas.sql`: tenant/month counters and an idempotent reservation ledger.
+- Added trusted internal endpoints:
+  - `POST /api/internal/billing/usage/reserve` reserves one message atomically against the current plan's `monthlyMessages` entitlement.
+  - `POST /api/internal/billing/usage/settle` commits a successful message or releases a failed attempt.
+- Internal endpoints require a server-only `BILLING_INTERNAL_TOKEN` Bearer secret (minimum 32 characters); they are not browser APIs. Missing/invalid plan quotas fail closed.
+- Added Marketplace API typecheck and billing-test steps to the isolated-branch GitHub Actions workflow.
+- Corrected scheduled downgrade period calculation so a delayed hourly run advances from the previous period end instead of shifting the customer's renewal date to the time the cron happened to run.
+
+**Still not end-to-end:** Agent Runtime currently writes token/cost usage to its own Clinic API D1 ledger, while plan entitlements and message reservations live in Marketplace API D1. The trusted reservation API exists, but the runtime service binding/caller and settlement integration are not connected. Runtime token/cost ledger synchronization into the customer billing view is also pending. Do not mark the monthly message quota complete yet.
+
+**Operational setup still required:** set `BILLING_INTERNAL_TOKEN` as a Cloudflare Worker secret (never in Wrangler vars or source), then connect the runtime host to the Marketplace API through a private service binding. Migration 0007 is source only and has not been applied.
+
+## Work that remains externally dependent
+
+- Payment Gateway integration, recurring charges, provider-confirmed renewal and failed-payment retry/recovery require Ashok's approved provider, merchant onboarding/KYC, pricing/refund/tax decisions, and provider credentials/webhook secret configured outside source control.
+- Invoice issuance must wait for verified billing events and approved invoice numbering/tax/GST policy. Invoice tables and history remain a foundation, not issued customer invoices.
+- Upgrade activation remains blocked on verified payment confirmation; the downgrade scheduler is source-implemented but still requires verification.
