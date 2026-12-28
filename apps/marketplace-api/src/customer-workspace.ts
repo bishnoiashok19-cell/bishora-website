@@ -51,7 +51,8 @@ async function principal(req:Request,env:CustomerEnv):Promise<Principal|null>{
  const m=await env.DB.prepare("SELECT m.id,m.tenant_id AS tenantId,m.role,m.status FROM customer_memberships m JOIN customer_tenants t ON t.id=m.tenant_id WHERE m.user_id=? AND m.tenant_id=? AND t.status='active'").bind(u.id,t).first<{id:string;tenantId:string;role:Principal["role"];status:string}>();
  return m?.status==="active"?{userId:u.id,tenantId:m.tenantId,membershipId:m.id,role:m.role}:null;
 }
-const audit=(e:CustomerEnv,p:Principal,a:string,t:string,r:string)=>e.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(id("aud"),p.tenantId,p.userId,a,t,r).run();
+const auditStatement=(e:CustomerEnv,p:Principal,a:string,t:string,r:string)=>e.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(id("aud"),p.tenantId,p.userId,a,t,r);
+const audit=(e:CustomerEnv,p:Principal,a:string,t:string,r:string)=>auditStatement(e,p,a,t,r).run();
 
 async function planEntitlements(env:CustomerEnv,p:Principal):Promise<Record<string,unknown>>{
  const now=new Date().toISOString();
@@ -109,7 +110,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   await env.DB.batch([
    env.DB.prepare("INSERT INTO customer_agent_drafts(id,tenant_id,created_by,business_name,business_goal,draft_json) VALUES(?,?,?,?,?,?)").bind(draftId,p.tenantId,p.userId,checked.draft.businessName,checked.draft.businessGoal,serialised),
    env.DB.prepare("INSERT INTO customer_agent_draft_audit(id,tenant_id,draft_id,actor_user_id,action,version) VALUES(?,?,?,?,?,1)").bind(id("ada"),p.tenantId,draftId,p.userId,"created"),
-   audit(env,p,"agent.draft.created","agent_draft",draftId),
+   auditStatement(env,p,"agent.draft.created","agent_draft",draftId),
   ]);
   return out({created:true,draftId,version:1,status:"draft"},201);
  }
@@ -137,7 +138,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   if(!update.meta.changes)return err("VERSION_CONFLICT","Draft changed. Reload it before saving.",409);
   await env.DB.batch([
    env.DB.prepare("INSERT INTO customer_agent_draft_audit(id,tenant_id,draft_id,actor_user_id,action,version) VALUES(?,?,?,?,?,?)").bind(id("ada"),p.tenantId,draftMatch[1],p.userId,"updated",nextVersion),
-   audit(env,p,"agent.draft.updated","agent_draft",draftMatch[1]),
+   auditStatement(env,p,"agent.draft.updated","agent_draft",draftMatch[1]),
   ]);
   return out({updated:true,draftId:draftMatch[1],version:nextVersion,status:"draft"});
  }
@@ -149,7 +150,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   const row=await env.DB.prepare("SELECT version FROM customer_agent_drafts WHERE tenant_id=? AND id=?").bind(p.tenantId,reviewMatch[1]).first<{version:number}>();
   await env.DB.batch([
    env.DB.prepare("INSERT INTO customer_agent_draft_audit(id,tenant_id,draft_id,actor_user_id,action,version) VALUES(?,?,?,?,?,?)").bind(id("ada"),p.tenantId,reviewMatch[1],p.userId,"review_requested",row?.version||1),
-   audit(env,p,"agent.draft.review_requested","agent_draft",reviewMatch[1]),
+   auditStatement(env,p,"agent.draft.review_requested","agent_draft",reviewMatch[1]),
   ]);
   return out({submittedForReview:true,status:"review_requested"});
  }
