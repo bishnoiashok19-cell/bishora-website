@@ -722,8 +722,8 @@ describe("CORS, privacy and error handling", () => {
     });
     expect(allowedPreflight.status).toBe(204);
     expect(allowedPreflight.headers.get("access-control-allow-origin")).toBe("https://bishora.com");
-    expect(allowedPreflight.headers.get("access-control-allow-methods")).toBe("GET,POST,OPTIONS");
-    expect(allowedPreflight.headers.get("access-control-allow-headers")).toBe("content-type,authorization");
+    expect(allowedPreflight.headers.get("access-control-allow-methods")).toBe("GET,POST,PATCH,DELETE,OPTIONS");
+    expect(allowedPreflight.headers.get("access-control-allow-headers")).toBe("content-type,authorization,x-bishora-tenant,x-record-type,x-display-name");
 
     const disallowedPreflight = await api("/api/public/clinics/demo-clinic/appointments", {
       method: "OPTIONS",
