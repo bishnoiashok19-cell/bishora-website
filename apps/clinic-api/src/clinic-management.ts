@@ -30,7 +30,31 @@ async function activeStaff(req:Request,env:ClinicEnv):Promise<{claims:Claims;sta
 async function audit(env:ClinicEnv,staff:Staff,action:string,type:string,resource:string){
  await env.DB.prepare("INSERT INTO clinic_audit_events(id,tenant_id,actor_staff_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId("caud"),staff.tenantId,staff.id,action,type,resource).run();
 }
-async function body(req:Request):Promise<Record<string,unknown>|null>{const v=await req.json().catch(()=>null);return v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,unknown>:null}
+const MAX_CLINIC_JSON_BODY_BYTES = 64 * 1024;
+
+/** Read bounded JSON bodies; never trust Content-Length as the only size guard. */
+async function body(req:Request):Promise<Record<string,unknown>|null>{
+ const contentType=(req.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+ if(contentType!=="application/json"&&!contentType.endsWith("+json"))return null;
+ const declared=req.headers.get("content-length");
+ if(declared!==null&&(!/^\\d+$/.test(declared.trim())||Number(declared)>MAX_CLINIC_JSON_BODY_BYTES))return null;
+ if(!req.body)return null;
+ const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();if(done)break;
+   total+=value.byteLength;
+   if(total>MAX_CLINIC_JSON_BODY_BYTES){await reader.cancel();return null;}
+   chunks.push(value);
+  }
+ }catch{await reader.cancel().catch(()=>undefined);return null;}
+ const bytes=new Uint8Array(total);let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ try{
+  const value:unknown=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  return value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:null;
+ }catch{return null;}
+}
 const admin=(s:Staff)=>s.role==="clinic_admin";
 function localDateTimeToUtc(date:string,time:string,timezone:string):Date|null{
  const [year,month,day]=date.split("-").map(Number),[hour,minute]=time.split(":").map(Number);
