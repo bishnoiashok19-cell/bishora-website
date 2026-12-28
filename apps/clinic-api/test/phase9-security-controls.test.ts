@@ -6,8 +6,8 @@ function databaseWithCount(count: number | Error) {
     if (count instanceof Error) throw count;
     return { request_count: count };
   });
-  const bind = vi.fn(() => ({ first }));
-  const prepare = vi.fn(() => ({ bind }));
+  const bind = vi.fn((..._values: unknown[]) => ({ first }));
+  const prepare = vi.fn((_sql: string) => ({ bind }));
   return {
     db: { prepare } as unknown as D1Database,
     prepare,
