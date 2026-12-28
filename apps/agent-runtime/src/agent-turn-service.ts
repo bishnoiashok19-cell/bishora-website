@@ -80,7 +80,7 @@ export class AgentTurnService {
     const tenantId = session.tenantId;
     const policy = await this.deps.policies.find(tenantId);
     if (!policy || policy.tenantId !== tenantId) throw new Error("Tenant model policy is not configured.");
-    const allowedProviders = [...new Set(policy.allowedModels.map((entry) => entry.split(":")[0]).filter(Boolean))];
+    const allowedProviders = [...new Set(policy.allowedModels.map((entry) => entry.split(":")[0]).filter((value): value is string => Boolean(value)))];
     const selection = resolveModelSelection(this.deps.providers, {
       tenantId, allowedProviders, allowedModels: policy.allowedModels,
       defaultSelection: {
