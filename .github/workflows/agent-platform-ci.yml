@@ -37,12 +37,14 @@ jobs:
           npm run build
 
       - name: Install and verify agent runtime
+        if: always()
         working-directory: apps/agent-runtime
         run: |
           npm install
           npm run check
 
       - name: Install and verify marketplace API billing
+        if: always()
         working-directory: apps/marketplace-api
         run: |
           npm install
@@ -50,6 +52,7 @@ jobs:
           npm test
 
       - name: Install and verify clinic API
+        if: always()
         working-directory: apps/clinic-api
         run: |
           npm install
