@@ -42,7 +42,7 @@ async function sendWhatsApp(env:Env,row:OutboxRow,payload:Record<string,unknown>
   const response=await fetch("https://graph.facebook.com/"+version+"/"+encodeURIComponent(env.META_PHONE_NUMBER_ID)+"/messages",{
     method:"POST",
     headers:{"authorization":"Bearer "+env.META_WHATSAPP_TOKEN,"content-type":"application/json"},
-    body:JSON.stringify({messaging_product:"whatsapp",to:row.recipient_ref.replace(/\\D/g,""),type:"template",template:{name:templateName,language:{code:String(payload.languageCode||"en")},components:payload.components}}),
+    body:JSON.stringify({messaging_product:"whatsapp",to:row.recipient_ref.replace(/\D/g,""),type:"template",template:{name:templateName,language:{code:String(payload.languageCode||"en")},components:payload.components}}),
     signal:AbortSignal.timeout(15000),
   });
   const data=await response.json().catch(()=>({})) as {messages?:Array<{id?:string}>};
