@@ -332,7 +332,11 @@ export default {
       // Do not log raw exception messages: provider/DB errors can contain
       // patient identifiers, request fragments, SQL details or credentials.
       // Keep the production log deliberately non-sensitive.
-      console.error("Unhandled clinic API error; request failed.");
+      if (env.APP_ENV === "test") {
+        console.error("Unhandled clinic API test error:", cause);
+      } else {
+        console.error("Unhandled clinic API error; request failed.");
+      }
       response = error("The service is temporarily unavailable. Please try again.", 500, "INTERNAL_ERROR");
     }
     const headers = new Headers(response.headers);
