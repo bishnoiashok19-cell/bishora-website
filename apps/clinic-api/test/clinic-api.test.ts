@@ -122,8 +122,18 @@ let env: TestEnv;
 async function resetData(): Promise<void> {
   await db.prepare("DROP TRIGGER IF EXISTS audit_events_no_update").run();
   await db.prepare("DROP TRIGGER IF EXISTS audit_events_no_delete").run();
-  const cleanup = ["clinic_api_rate_limits", "agent_handoffs", "agent_events", "agent_usage_records", "agent_knowledge_documents", "agent_conversation_messages", "agent_prompt_templates", "agent_tenant_model_policies", "agent_model_pricing", "agent_tenant_usage_budgets", "agent_knowledge_chunks", "audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
-    .map((table) => db.prepare(`DELETE FROM ${table}`));
+  const cleanup = [
+    "clinic_chat_messages", "clinic_message_delivery_logs", "clinic_message_outbox", "clinic_message_templates",
+    "clinic_provider_webhook_events", "clinic_channel_consents", "clinic_chat_rate_limits", "clinic_chat_sessions",
+    "clinic_knowledge_chunks", "clinic_knowledge_documents", "clinic_staff_invitations", "clinic_patient_record_refs",
+    "appointment_status_history", "appointment_reschedule_history", "appointment_notification_outbox",
+    "doctor_schedule_exceptions", "doctor_schedule_rules", "clinic_audit_events",
+    "agent_handoffs", "agent_knowledge_chunks", "agent_knowledge_documents", "agent_conversation_messages",
+    "agent_usage_records", "agent_events", "agent_tenant_model_policies", "agent_tenant_usage_budgets",
+    "agent_prompt_templates", "agent_model_pricing", "clinic_analytics_events", "clinic_api_rate_limits",
+    "audit_events", "auth_sessions", "tenant_memberships", "appointments", "patients", "appointment_slots",
+    "services", "doctors", "clinic_staff", "clinic_profiles", "users", "tenants",
+  ].map((table) => db.prepare(`DELETE FROM ${table}`));
   const seed = SEED_STATEMENTS.map((statement) => db.prepare(statement));
   await db.batch([
     ...cleanup,
@@ -291,6 +301,7 @@ describe("health and routing", () => {
         slug: "demo-clinic",
         name: "Bishora Demo Clinic",
         timezone: "Asia/Kolkata",
+        booking_enabled: 1,
       },
     });
 
@@ -350,7 +361,7 @@ describe("booking validation", () => {
       });
       expect(response.status).toBe(400);
       expect(await readJson(response)).toEqual({
-        error: { code: "INVALID_JSON", message: "Request body must be valid JSON." },
+        error: { code: "INVALID_JSON_OR_BODY", message: "Request body must be a valid JSON object within the allowed size." },
       });
     }
 
