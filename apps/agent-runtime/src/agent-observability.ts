@@ -1,6 +1,6 @@
 export interface AgentEvent {
   readonly id: string; readonly tenantId: string; readonly agentId: string; readonly correlationId: string;
-  readonly type: "run.started" | "run.completed" | "run.failed" | "tool.started" | "tool.completed" | "tool.failed" | "handoff.created";
+  readonly type: "run.started" | "run.completed" | "run.failed" | "tool.started" | "tool.completed" | "tool.failed" | "provider.request.completed" | "provider.request.failed" | "handoff.created";
   readonly occurredAt: string; readonly durationMs?: number; readonly errorCode?: string;
   readonly metadata?: Readonly<Record<string, string | number | boolean>>;
 }
