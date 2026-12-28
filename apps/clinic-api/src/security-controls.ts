@@ -42,17 +42,18 @@ async function sha256(value: string): Promise<string> {
 export async function enforceClinicApiRateLimit(
   request: Request,
   db: D1Database,
+  skipForTests = false,
 ): Promise<Response | null> {
-  if (request.method.toUpperCase() === "OPTIONS") return null;
+  // Only the server-controlled APP_ENV flag may bypass this control in tests.
+  if (skipForTests || request.method.toUpperCase() === "OPTIONS") return null;
   const policy = policyFor(request);
   if (!policy) return null;
 
   const now = Math.floor(Date.now() / 1000);
   const windowStartedAt = now - (now % WINDOW_SECONDS);
   const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
-  const rateKey = await sha256(`${policy.bucket}: ${clientIp}`);
-
   try {
+    const rateKey = await sha256(`${policy.bucket}: ${clientIp}`);
     const row = await db.prepare(`
       INSERT INTO clinic_api_rate_limits (rate_key, window_started_at, request_count)
       VALUES (?, ?, 1)
