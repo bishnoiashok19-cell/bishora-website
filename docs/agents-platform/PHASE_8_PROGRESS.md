@@ -166,3 +166,12 @@ For the seven items in the owner's latest Phase 8 progress screenshot:
 - Exercised the new migration's table/index structure and the reserve/settle SQL sequence in an isolated local SQLite in-memory harness using synthetic tenant data.
 - Confirmed first reservation succeeds, same request ID is idempotent, quota exhaustion is denied, successful settlement increments used count once, and duplicate settlement does not increment again.
 - This is a SQL logic smoke test only, not a Cloudflare D1 migration run or Worker integration test. No repository npm tests, TypeScript checks, website build, live migration, production deployment or payment-provider test has been run.
+
+
+## Additional implementation — runtime quota adapter (source only)
+
+- Added `apps/agent-runtime/src/marketplace-quota.ts`, a server-side adapter that calls the Marketplace internal reserve/settle routes through a Cloudflare service binding. It sends only tenant, agent and a generated idempotency key; the internal token is supplied by the host and never embedded in source.
+- Extended `AgentTurnService` with an optional quota port. When injected, it reserves one monthly message before model execution, commits the reservation after a successful model response, and best-effort releases it if model execution fails. A quota rejection prevents the model call.
+- Existing runtime callers remain source-compatible because the quota port is optional. This is deliberately not considered connected until the actual Worker composition root injects the adapter.
+- Remaining wiring: add a private `MARKETPLACE_API` service binding to the real runtime host, read `BILLING_INTERNAL_TOKEN` from Worker secrets, instantiate `MarketplaceMessageQuotaClient`, inject it into `AgentTurnService`, and test quota exhaustion, provider failure/release, duplicate request and successful commit through the Worker boundary.
+- No host binding, secret, D1 migration, repository test, typecheck, build or deployment was performed in this pass. Monthly message quota remains **PARTIAL**, not complete.
