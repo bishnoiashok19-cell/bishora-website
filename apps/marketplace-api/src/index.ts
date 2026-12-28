@@ -279,5 +279,7 @@ export default {
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     // Safe housekeeping only: never attempts a charge or payment-provider call.
     await processBillingLifecycle(env);
+    // Keep operational telemetry bounded; do not retain free-form request or customer content.
+    await env.DB.prepare("DELETE FROM platform_operational_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
   },
 };
