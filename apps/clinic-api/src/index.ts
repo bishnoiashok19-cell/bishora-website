@@ -364,6 +364,8 @@ export default {
       `).run();
       await env.DB.prepare("DELETE FROM clinic_chat_rate_limits WHERE window_started_at < unixepoch() - 86400").run();
       await env.DB.prepare("DELETE FROM clinic_api_rate_limits WHERE window_started_at < unixepoch() - 86400").run();
+      // Appointment funnel events contain no patient identity; retain only the latest 90 days.
+      await env.DB.prepare("DELETE FROM clinic_analytics_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
       await dispatchDueMessages(env);
     })());
   },
