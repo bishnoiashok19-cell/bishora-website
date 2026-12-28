@@ -255,10 +255,10 @@ export default {
     try {
       response = await handle(request, env);
     } catch (cause) {
-      console.error(
-        "Unhandled clinic API error:",
-        cause instanceof Error ? cause.message : "unknown error",
-      );
+      // Do not log raw exception messages: provider/DB errors can contain
+      // patient identifiers, request fragments, SQL details or credentials.
+      // Keep the production log deliberately non-sensitive.
+      console.error("Unhandled clinic API error; request failed.");
       response = error("The service is temporarily unavailable. Please try again.", 500, "INTERNAL_ERROR");
     }
     const headers = new Headers(response.headers);
