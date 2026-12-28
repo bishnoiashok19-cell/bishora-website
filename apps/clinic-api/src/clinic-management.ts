@@ -1,3 +1,4 @@
+import { getClinicPhase10Analytics } from "./phase10-analytics";
 type ClinicEnv = { DB: D1Database; PATIENT_RECORDS?: R2Bucket; FIREBASE_PROJECT_ID?: string; APP_ENV?: string };
 type Claims = { sub:string; email:string; email_verified?:boolean; name?:string; aud:string; iss:string; exp:number; iat:number; auth_time:number };
 type Staff = { id:string; tenantId:string; role:"clinic_admin"|"doctor"|"receptionist"; doctorId:string|null; displayName:string };
@@ -106,6 +107,20 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
  const {staff}=context;
+ if(path==="/api/clinic/analytics"&&method==="GET"){
+  if(!admin(staff)){await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can view tenant analytics.",403);}
+  const start=url.searchParams.get("start")||new Date(Date.now()-30*86400000).toISOString();
+  const end=url.searchParams.get("end")||new Date().toISOString();
+  try{
+   const analytics=await getClinicPhase10Analytics(env.DB,{
+    userId:staff.id,tenantId:staff.tenantId,membershipId:staff.id,role:"clinic_admin",doctorId:null,authenticated:true
+   },{start,end});
+   return reply({analytics});
+  }catch(cause){
+   if(cause instanceof Error&&cause.message==="ANALYTICS_PERIOD_INVALID")return fail("INVALID_PERIOD","Analytics period must be valid and no longer than 366 days.",400);
+   throw cause;
+  }
+ }
  if(path==="/api/clinic/message-templates"&&(method==="GET"||method==="POST")){
   if(!admin(staff)&&method!=="GET"){await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can manage message templates.",403);}
   if(method==="GET"){
