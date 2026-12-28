@@ -39,7 +39,7 @@ jobs:
       - name: Install agent runtime dependencies
         if: always()
         working-directory: apps/agent-runtime
-        run: npm install
+        run: npm install --package-lock=false --no-audit --no-fund
 
       - name: Typecheck and test agent runtime independently
         if: always()
