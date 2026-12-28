@@ -127,6 +127,17 @@ The Marketplace enquiry form and API now accept the Local Business Agent and Cus
 - The custom builder is currently a source-level validation foundation, not a visual workflow editor or deploy pipeline.
 - Phase 11 test cases are authored but have not been executed. No typecheck, build, migration or deployment is claimed.
 
+
+## Phase 11 — tenant draft and runtime registration foundation
+
+- `createBusinessAgentDefinitions()` exposes all six business verticals as disabled runtime definitions with no tools. This is intentional: no provider integration or external action can run merely because a blueprint exists.
+- Customer workspace APIs now support tenant-scoped custom-agent draft create/list/read/update and review-request operations. Firebase-authenticated membership and `agents:read` / `agents:configure` permissions are required; owner/admin role is required to request review.
+- Drafts are stored with tenant ownership, version numbers, bounded JSON schema, and audit records. Optimistic version checks prevent silent overwrites. Unknown fields and credential/sensitive-record-like descriptions are rejected.
+- Customer agent configuration now stores a tenant enable preference and validates bounded capability/handoff updates. The preference is not yet wired into a production execution gateway, so it must not be treated as a live activation switch.
+- D1 migrations `0010_phase11_custom_agent_drafts.sql` and `0011_phase11_tenant_agent_toggle.sql` must be applied to an isolated test database and verified before any environment uses these endpoints.
+
+Still not implemented: provider-specific CRM/property/reservation/store adapters, tenant runtime provisioning, platform review UI/approval, staff dashboard/handoff workflows, live messaging, and production activation. Tests are authored but have not been run; no typecheck/build/migration has been executed in this work.
+
 ## Not yet production-ready
 
 No provider secrets, live model calls, production D1 migration, external action confirmation UI, atomic budget reservation, vector retrieval, notification channel or production deployment has been configured. The authored tests have not been run yet. Keep all runtime feature flags disabled in production until consolidated testing, authenticated host routes and operational controls are complete.
