@@ -1,0 +1,115 @@
+import type { AuthenticatedPrincipal } from "../../agent-runtime/src/identity.js";
+import { requirePermission } from "../../agent-runtime/src/identity.js";
+
+type Period = { start: string; end: string };
+type CountRow = { total: number };
+type AgentPerformanceRow = {
+  agentId: string; runs: number; completed: number; failed: number;
+  averageDurationMs: number | null; p95DurationMs: number | null;
+};
+type UsageRow = {
+  agentId: string; providerId: string; modelKey: string; requests: number;
+  inputTokens: number; outputTokens: number; estimatedCostMicros: number;
+};
+type HandoffRow = { status: string; total: number };
+type AppointmentFunnelRow = { eventType: string; total: number };
+
+function validatePeriod(period: Period): void {
+  const start = Date.parse(period.start), end = Date.parse(period.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end || end - start > 366 * 86400000) {
+    throw new Error("ANALYTICS_PERIOD_INVALID");
+  }
+}
+
+/**
+ * Tenant-admin analytics for the clinic D1 domain.
+ * Platform-admin analytics lives in marketplace-api; these databases are not joined.
+ * The clinic principal is verified by the host adapter before it reaches this function.
+ */
+export async function getClinicPhase10Analytics(
+  db: D1Database,
+  principal: AuthenticatedPrincipal,
+  period: Period,
+) {
+  requirePermission(principal, "audit:read");
+  if (principal.role !== "clinic_admin") throw new Error("ANALYTICS_ADMIN_REQUIRED");
+  validatePeriod(period);
+  const tenantId = principal.tenantId;
+  const [performance, usage, handoffs, conversations, appointmentFunnel, errors] = await Promise.all([
+    db.prepare(
+      `SELECT agent_id AS agentId,
+        COUNT(*) AS runs,
+        SUM(CASE WHEN event_type='run.completed' THEN 1 ELSE 0 END) AS completed,
+        SUM(CASE WHEN event_type='run.failed' THEN 1 ELSE 0 END) AS failed,
+        AVG(CASE WHEN event_type IN ('run.completed','run.failed') THEN duration_ms END) AS averageDurationMs
+       FROM agent_events
+       WHERE tenant_id=? AND occurred_at>=? AND occurred_at<? AND event_type IN ('run.completed','run.failed')
+       GROUP BY agent_id ORDER BY runs DESC LIMIT 100`,
+    ).bind(tenantId, period.start, period.end).all<AgentPerformanceRow>(),
+    db.prepare(
+      `SELECT agent_id AS agentId,provider_id AS providerId,model_key AS modelKey,
+        COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,
+        COALESCE(SUM(output_tokens),0) AS outputTokens,
+        COALESCE(SUM(estimated_cost_micros),0) AS estimatedCostMicros
+       FROM agent_usage_records
+       WHERE tenant_id=? AND occurred_at>=? AND occurred_at<?
+       GROUP BY agent_id,provider_id,model_key ORDER BY estimatedCostMicros DESC LIMIT 200`,
+    ).bind(tenantId, period.start, period.end).all<UsageRow>(),
+    db.prepare(
+      "SELECT status,COUNT(*) AS total FROM agent_handoffs WHERE tenant_id=? AND created_at>=? AND created_at<? GROUP BY status",
+    ).bind(tenantId, period.start, period.end).all<HandoffRow>(),
+    db.prepare(
+      "SELECT COUNT(DISTINCT conversation_id) AS total FROM agent_conversation_messages WHERE tenant_id=? AND created_at>=? AND created_at<?",
+    ).bind(tenantId, period.start, period.end).first<CountRow>(),
+    db.prepare(
+      "SELECT event_type AS eventType,COUNT(*) AS total FROM clinic_analytics_events WHERE tenant_id=? AND occurred_at>=? AND occurred_at<? GROUP BY event_type",
+    ).bind(tenantId, period.start, period.end).all<AppointmentFunnelRow>(),
+    db.prepare(
+      "SELECT error_code AS errorCode,COUNT(*) AS total,MAX(occurred_at) AS lastSeen FROM agent_events WHERE tenant_id=? AND event_type='run.failed' AND occurred_at>=? AND occurred_at<? GROUP BY error_code ORDER BY total DESC LIMIT 100",
+    ).bind(tenantId, period.start, period.end).all<{ errorCode: string | null; total: number; lastSeen: string }>(),
+  ]);
+  const eventTypes = new Map(appointmentFunnel.results.map((row) => [row.eventType, row.total]));
+  const slotSearches = eventTypes.get("appointment_slot_search") ?? 0;
+  const confirmedBookings = eventTypes.get("appointment_booking_confirmed") ?? 0;
+  return Object.freeze({
+    tenantId,
+    periodStart: period.start,
+    periodEnd: period.end,
+    agentPerformance: performance.results.map((row) => Object.freeze({
+      ...row,
+      successRate: row.runs ? row.completed / row.runs : null,
+      failureRate: row.runs ? row.failed / row.runs : null,
+      p95DurationMs: null,
+      note: "Percentile latency is not computed by this D1 aggregate.",
+    })),
+    conversations: {
+      conversationsWithMessages: conversations?.total ?? 0,
+      handoffsByStatus: handoffs.results,
+      note: "Handoff status is a resolution proxy; it does not prove user satisfaction or AI resolution.",
+    },
+    appointmentConversion: {
+      slotSearches,
+      confirmedBookings,
+      bookingPerSearchRatio: slotSearches ? confirmedBookings / slotSearches : null,
+      note: "This is a coarse event ratio, not unique visitor conversion; repeated searches can increase the denominator.",
+    },
+    modelApiUsage: usage.results,
+    customerUsage: {
+      requests: usage.results.reduce((sum, row) => sum + row.requests, 0),
+      inputTokens: usage.results.reduce((sum, row) => sum + row.inputTokens, 0),
+      outputTokens: usage.results.reduce((sum, row) => sum + row.outputTokens, 0),
+    },
+    costPerTenantAndAgent: usage.results.map((row) => ({
+      tenantId, agentId: row.agentId, providerId: row.providerId, modelKey: row.modelKey,
+      estimatedCostMicros: row.estimatedCostMicros, costBasis: "versioned_model_pricing_estimate",
+    })),
+    platformErrors: errors.results,
+    coverage: {
+      source: "clinic_api_d1",
+      p95Latency: "not_computed",
+      uniqueAppointmentVisitors: "not_captured",
+      providerInvoiceReconciliation: "not_available",
+      crossDatabaseMarketplaceOperationalEvents: "not_joined",
+    },
+  });
+}
