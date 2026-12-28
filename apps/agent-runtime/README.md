@@ -106,7 +106,8 @@ Documents are split into bounded overlapping chunks and stored under a tenant/do
 
 - Paid model execution is blocked unless a tenant budget and effective-date model pricing record exist.
 - Usage totals and token costs are stored by tenant. Budget preflight is a guard, not an atomic reservation; concurrent requests can briefly exceed a hard limit until reservation accounting is implemented.
-- Marketplace billing now exposes a separate trusted internal monthly-message reservation API, but this runtime package is not yet wired to call it. Runtime usage records still land in the Clinic API D1 ledger, separate from Marketplace subscription entitlements and customer billing views. Do not treat message quotas or customer billing usage as end-to-end until a private service binding and reserve/settle integration are implemented.
+- `marketplace-quota.ts` now provides a private Cloudflare service-binding adapter for the Marketplace reservation/settlement endpoints. `AgentTurnService` accepts an optional `MessageQuotaPort`: it reserves before model execution, commits after a successful model response, and best-effort releases when execution fails.
+- This is an injectable runtime integration slice, not a live connection. The actual Worker host still needs a private service binding, server-only `BILLING_INTERNAL_TOKEN`, and adapter injection into the `AgentTurnService` composition root. Runtime token/cost records still land in the Clinic API D1 ledger, separate from Marketplace subscription entitlements and customer billing views. Do not treat quotas or customer billing usage as end-to-end until host wiring, migration and integration tests pass.
 - Human handoff records support tenant-scoped queue listing, staff assignment and priority. Notifications, SLA timers and staff UI remain outside this runtime package.
 
 ## Not yet production-ready
