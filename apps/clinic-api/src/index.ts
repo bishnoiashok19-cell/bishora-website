@@ -2,6 +2,7 @@ import { handleClinicManagement } from "./clinic-management";
 import { handlePublicChat } from "./public-chat";
 import { dispatchDueMessages } from "./outbox-worker";
 import { handleProviderWebhook } from "./provider-webhook-routes";
+import { enforceClinicApiRateLimit } from "./security-controls";
 
 interface Env {
   DB: D1Database;
@@ -253,7 +254,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     let response: Response;
     try {
-      response = await handle(request, env);
+      const rateLimitResponse = await enforceClinicApiRateLimit(request, env.DB);
+      response = rateLimitResponse ?? await handle(request, env);
     } catch (cause) {
       // Do not log raw exception messages: provider/DB errors can contain
       // patient identifiers, request fragments, SQL details or credentials.
@@ -263,6 +265,12 @@ export default {
     }
     const headers = new Headers(response.headers);
     headers.set("x-content-type-options", "nosniff");
+    headers.set("x-frame-options", "DENY");
+    headers.set("referrer-policy", "no-referrer");
+    headers.set("permissions-policy", "camera=(), microphone=(), geolocation=()");
+    if (new URL(request.url).protocol === "https:") {
+      headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+    }
     for (const [key, value] of Object.entries(corsHeaders(request))) headers.set(key, value);
     return new Response(response.body, {
       status: response.status,
@@ -283,6 +291,7 @@ export default {
           )
       `).run();
       await env.DB.prepare("DELETE FROM clinic_chat_rate_limits WHERE window_started_at < unixepoch() - 86400").run();
+      await env.DB.prepare("DELETE FROM clinic_api_rate_limits WHERE window_started_at < unixepoch() - 86400").run();
       await dispatchDueMessages(env);
     })());
   },

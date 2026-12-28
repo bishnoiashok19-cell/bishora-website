@@ -158,3 +158,12 @@ The assistant must not diagnose, prescribe or replace clinical judgement. Urgent
 - Provider setup is not complete: configure Meta webhook subscriptions and callback URL, verify Resend sender/domain and webhook endpoint, create/approve WhatsApp templates, and test with provider test accounts only after explicit approval.
 - Consent API staff-record source assumes the staff member has independently verified the customer's opt-in and recorded its evidence reference; it is not a substitute for a customer-facing consent form or legal review.
 - No tests, typechecks, builds, migrations, deployments, provider calls or outbound messages were run. End-to-end behavior remains unverified; do not use real patient data or enable production delivery until consolidated verification and privacy review.
+
+
+### Phase 9 — security foundations (source added; verification pending)
+
+- A shared D1-backed fixed-window rate limiter is applied to clinic API routes and public clinic booking endpoints. Initial limits are 10 booking writes/minute/IP, 5 clinic onboarding attempts/minute/IP, and 90 requests/minute/IP for other clinic/public-clinic API routes. Public chat retains its own session/IP limits; signed provider webhooks retain provider signature verification and event idempotency.
+- Rate-limit keys are SHA-256 hashes of the Cloudflare-provided client IP plus a coarse route bucket; raw IP addresses are not written to this table. The counter increment is atomic. The API fails closed with HTTP 503 if the rate-limit migration is missing or the limiter cannot run.
+- Migration `0013_clinic_api_rate_limits.sql` creates the shared counter table. The scheduled worker prunes expired counter windows.
+- API responses now add baseline browser security headers: `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS on HTTPS requests, in addition to `X-Content-Type-Options`.
+- This is a source implementation only. Migration, typecheck, automated tests, abuse/load tests, configuration review and deployment have intentionally not been run. Rate limits are IP-based and need production tuning behind Cloudflare before launch.
