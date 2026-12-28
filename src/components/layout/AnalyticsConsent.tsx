@@ -18,7 +18,12 @@ function saveChoice(choice: Choice) {
 
 export function AnalyticsConsent() {
   const [visible, setVisible] = useState(false);
-  useEffect(() => { setVisible(readChoice() === null); }, []);
+  useEffect(() => {
+    setVisible(readChoice() === null);
+    const reopen = () => setVisible(true);
+    window.addEventListener('bishora:open-cookie-settings', reopen);
+    return () => window.removeEventListener('bishora:open-cookie-settings', reopen);
+  }, []);
 
   function choose(choice: Choice) {
     saveChoice(choice);
