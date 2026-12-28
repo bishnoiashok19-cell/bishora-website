@@ -153,6 +153,32 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   ]);
   return out({submittedForReview:true,status:"review_requested"});
  }
+
+ const verticalRequests="/api/customer/vertical-requests";
+ if(path===verticalRequests&&method==="GET"){
+  if(!allowed("agents:read"))return err("FORBIDDEN","Vertical request access denied.",403);
+  const rows=await env.DB.prepare("SELECT id,vertical,request_type AS requestType,payload_json AS payload,status,created_at AS createdAt FROM customer_vertical_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId).all();
+  return out({requests:rows.results.map((row:any)=>({...row,payload:(()=>{try{return JSON.parse(row.payload)}catch{return {}}})()}))});
+ }
+ if(path===verticalRequests&&method==="POST"){
+  if(!allowed("agents:configure"))return err("FORBIDDEN","Only authorised workspace members can create a vertical request.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  const vertical=str(body?.vertical,24),requestType=str(body?.requestType,32);
+  const allowedTypes:Record<string,string[]>={sales:["lead"],real_estate:["property_enquiry","viewing_request"],restaurant:["reservation_request","catering_request"],ecommerce:["order_support","return_request"],local_services:["service_enquiry","booking_request"]};
+  if(!body||!allowedTypes[vertical]?.includes(requestType)||!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload))return err("VALIDATION_ERROR","A supported vertical, request type and payload object are required.",400);
+  const payload=body.payload as Record<string,unknown>,clean:Record<string,string>={};
+  const permitted:Record<string,string[]>={sales:["name","contact","interest","budgetBand","timeline","notes"],real_estate:["transactionType","propertyType","location","budgetBand","bedrooms","moveTimeline","preferredVisit","notes"],restaurant:["partySize","preferredDate","preferredTime","menuInterest","specialRequest","contact"],ecommerce:["orderReference","supportReason","productReference","issueSummary","contact"],local_services:["serviceRequested","serviceLocation","preferredDate","preferredTime","customerQuestion","contact"]};
+  const keys=permitted[vertical]||[];
+  if(Object.keys(payload).some(k=>!keys.includes(k)))return err("VALIDATION_ERROR","Payload contains fields not allowed for this request type.",400);
+  for(const key of keys){const value=payload[key];if(value===undefined||value===null||value==="")continue;if(typeof value!=="string"&&typeof value!=="number")return err("VALIDATION_ERROR","Request fields must be plain text or numbers.",400);const textValue=String(value).trim();if(textValue.length>500||/(password|secret|api.?key|token|card.?number|cvv|aadhaar|pan.?number|medical.?record)/i.test(key))return err("VALIDATION_ERROR","A request field is too long or not permitted.",400);clean[key]=textValue}
+  if(!Object.keys(clean).length)return err("VALIDATION_ERROR","At least one request detail is required.",400);
+  const serialised=JSON.stringify(clean);if(serialised.length>4000)return err("PAYLOAD_TOO_LARGE","Vertical request exceeds the size limit.",413);
+  const requestId=id("vreq");
+  await env.DB.prepare("INSERT INTO customer_vertical_requests(id,tenant_id,created_by,vertical,request_type,payload_json) VALUES(?,?,?,?,?,?)").bind(requestId,p.tenantId,p.userId,vertical,requestType,serialised).run();
+  await audit(env,p,"vertical.request.created","vertical_request",requestId);
+  return out({created:true,requestId,status:"received",externalActionTaken:false},201);
+ }
+
  if(path==="/api/customer/knowledge"&&method==="GET"){if(!allowed("knowledge:read"))return err("FORBIDDEN","Knowledge access denied.",403);const docs=await env.DB.prepare("SELECT id,file_name AS fileName,collection_id AS collectionId,media_type AS mediaType,size_bytes AS sizeBytes,status,uploaded_at AS uploadedAt FROM customer_knowledge_documents WHERE tenant_id=? AND status!='deleted' ORDER BY uploaded_at DESC LIMIT 100").bind(p.tenantId).all();return out({documents:docs.results})}
  if(path==="/api/customer/knowledge"&&method==="POST"){if(!allowed("knowledge:write"))return err("FORBIDDEN","Knowledge upload denied.",403);const limits=await planEntitlements(env,p),maxDocuments=planLimit(limits,"knowledgeDocuments");if(maxDocuments!==null){const used=await env.DB.prepare("SELECT COUNT(*) AS total FROM customer_knowledge_documents WHERE tenant_id=? AND status!='deleted'").bind(p.tenantId).first<{total:number}>();if(Number(used?.total||0)>=maxDocuments)return err("PLAN_LIMIT_REACHED","This workspace has reached its plan knowledge-document limit. Upgrade the plan or remove an existing document.",429);}if(!env.KNOWLEDGE_BUCKET)return err("STORAGE_NOT_CONFIGURED","Secure R2 document storage is not configured. Upload is disabled.",503);const form=await req.formData().catch(()=>null),file=form?.get("file");if(!(file instanceof File))return err("FILE_REQUIRED","Choose a document.",400);if(!["application/pdf","text/plain","text/markdown","application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(file.type)||file.size<1||file.size>10*1024*1024)return err("FILE_NOT_ALLOWED","Only PDF, TXT, MD or DOCX files up to 10 MB are allowed.",400);const did=id("doc"),key=`tenant/${p.tenantId}/knowledge/${did}`;await env.KNOWLEDGE_BUCKET.put(key,file.stream(),{httpMetadata:{contentType:file.type}});try{await env.DB.prepare("INSERT INTO customer_knowledge_documents(id,tenant_id,collection_id,file_name,object_key,media_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?,?,?)").bind(did,p.tenantId,"default",file.name.replace(/[\r\n]/g,"").slice(0,180),key,file.type,file.size,p.userId).run()}catch(e){await env.KNOWLEDGE_BUCKET.delete(key);throw e}await audit(env,p,"knowledge.uploaded","document",did);return out({uploaded:true,documentId:did,status:"pending"},201)}
  const resolutionMatch=path.match(/^\\/api\\/customer\\/conversations\\/([A-Za-z0-9_-]{1,100})\\/resolution$/);
