@@ -368,7 +368,7 @@ describe("booking validation", () => {
     for (const body of [null, [], "text", 123, true]) {
       const response = await api("/api/public/clinics/demo-clinic/appointments", jsonPost(body));
       expect(response.status).toBe(400);
-      expect((await readJson(response)).error.code).toBe("VALIDATION_ERROR");
+      expect((await readJson(response)).error.code).toBe("INVALID_JSON_OR_BODY");
     }
     expect(await countRows("appointments")).toBe(0);
     expect(await countRows("patients")).toBe(0);
@@ -780,6 +780,7 @@ describe("CORS, privacy and error handling", () => {
             slug: "demo-clinic",
             name: "Bishora Demo Clinic",
             timezone: "Asia/Kolkata",
+            booking_enabled: 1,
           };
         }
         if (sql.includes("idempotency_key")) return null;
