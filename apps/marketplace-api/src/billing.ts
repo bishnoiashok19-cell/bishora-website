@@ -32,6 +32,45 @@ const canManage=(p:BillingPrincipal)=>["business_owner","workspace_admin"].inclu
 async function audit(env:BillingEnv,p:BillingPrincipal,action:string,resource:string){await env.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId("aud"),p.tenantId,p.userId,action,"billing",resource).run()}
 function plan(row:PlanRow){let entitlements:Record<string,unknown>={};try{entitlements=JSON.parse(row.entitlements_json)}catch{}return{id:row.id,name:row.name,currency:row.currency,amountMinor:row.amount_minor,billingInterval:row.billing_interval,entitlements}}
 function addPeriod(date:Date,interval:string){const d=new Date(date);if(interval==="yearly")d.setUTCFullYear(d.getUTCFullYear()+1);else d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString()}
+export function nextBillingPeriod(start:Date,interval:string):string{
+ const next=new Date(start);
+ if(interval==="yearly")next.setUTCFullYear(next.getUTCFullYear()+1);
+ else next.setUTCMonth(next.getUTCMonth()+1);
+ return next.toISOString();
+}
+
+/**
+ * Hourly, idempotent billing housekeeping. This does not charge cards or
+ * renew paid subscriptions: it only expires elapsed trials, honours an
+ * already-requested cancellation, and applies a previously scheduled
+ * downgrade at its effective period boundary.
+ */
+export async function processBillingLifecycle(env:BillingEnv,now=new Date()):Promise<{schemaReady:boolean;expiredTrials:number;cancelledSubscriptions:number;appliedDowngrades:number}>{
+ const stamp=now.toISOString();
+ const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='billing_plan_change_requests'").first<{name:string}>();
+ if(!schema)return {schemaReady:false,expiredTrials:0,cancelledSubscriptions:0,appliedDowngrades:0};
+
+ const cancellations=await env.DB.prepare("UPDATE platform_subscriptions SET status='cancelled',cancel_at_period_end=0,next_plan_id=NULL,updated_at=? WHERE status IN ('trialing','active','past_due','paused') AND cancel_at_period_end=1 AND COALESCE(current_period_end,ends_at,trial_ends_at)<=?")
+  .bind(stamp,stamp).run();
+ const trials=await env.DB.prepare("UPDATE platform_subscriptions SET status='expired',updated_at=? WHERE status='trialing' AND trial_ends_at IS NOT NULL AND trial_ends_at<=? AND cancel_at_period_end=0")
+  .bind(stamp,stamp).run();
+
+ const due=await env.DB.prepare("SELECT s.id AS subscriptionId,s.next_plan_id AS nextPlanId,p.billing_interval AS billingInterval FROM platform_subscriptions s JOIN platform_plans p ON p.id=s.next_plan_id WHERE s.next_plan_id IS NOT NULL AND s.status IN ('trialing','active','past_due') AND s.cancel_at_period_end=0 AND COALESCE(s.current_period_end,s.ends_at)<=? AND EXISTS (SELECT 1 FROM billing_plan_change_requests r WHERE r.subscription_id=s.id AND r.to_plan_id=s.next_plan_id AND r.change_type='downgrade' AND r.status IN ('requested','scheduled') AND r.effective_at<=?)")
+  .bind(stamp,stamp).all<{subscriptionId:string;nextPlanId:string;billingInterval:string}>();
+ let applied=0;
+ for(const item of due.results){
+  const periodEnd=nextBillingPeriod(now,item.billingInterval);
+  const results=await env.DB.batch([
+   env.DB.prepare("UPDATE platform_subscriptions SET plan_id=?,next_plan_id=NULL,current_period_start=?,current_period_end=?,ends_at=?,updated_at=? WHERE id=? AND next_plan_id=? AND cancel_at_period_end=0 AND status IN ('trialing','active','past_due') AND COALESCE(current_period_end,ends_at)<=?")
+    .bind(item.nextPlanId,stamp,periodEnd,periodEnd,stamp,item.subscriptionId,item.nextPlanId,stamp),
+   env.DB.prepare("UPDATE billing_plan_change_requests SET status='applied' WHERE subscription_id=? AND to_plan_id=? AND change_type='downgrade' AND status IN ('requested','scheduled') AND effective_at<=? AND EXISTS (SELECT 1 FROM platform_subscriptions s WHERE s.id=? AND s.plan_id=? AND s.next_plan_id IS NULL)")
+    .bind(item.subscriptionId,item.nextPlanId,stamp,item.subscriptionId,item.nextPlanId),
+  ]);
+  if(Number(results[0]?.meta?.changes||0)>0)applied+=1;
+ }
+ return {schemaReady:true,expiredTrials:Number(trials.meta.changes||0),cancelledSubscriptions:Number(cancellations.meta.changes||0),appliedDowngrades:applied};
+}
+
 export async function handleBilling(req:Request,env:BillingEnv):Promise<Response|null>{
  const u=new URL(req.url),path=u.pathname;if(!path.startsWith("/api/customer/billing/"))return null;
  const p=await principal(req,env);if(!p)return error("BILLING_AUTH_REQUIRED","Verified sign-in and an active workspace are required.",401);
