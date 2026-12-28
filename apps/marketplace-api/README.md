@@ -122,7 +122,15 @@ Tenant-authenticated billing routes are mounted from `src/billing.ts`:
 - `POST /api/customer/billing/checkout` (fails closed until a provider is configured)
 - `POST /api/customer/billing/change-plan`
 - `POST /api/customer/billing/cancel`
+- Trusted internal runtime endpoints (not browser-facing): `POST /api/internal/billing/usage/reserve` atomically reserves one monthly message against the effective plan quota; `POST /api/internal/billing/usage/settle` commits a successful message or releases a failed one. Both require the `BILLING_INTERNAL_TOKEN` Bearer secret (minimum 32 characters). Runtime callers must reuse the same `requestId` for retries and settle every reservation.
+
 
 Migration `0005_saas_billing.sql` adds trial/period/cancellation fields, invoices, payment attempts, plan-change requests and webhook idempotency storage. It also seeds a Free plan. Migration `0006_trial_uniqueness.sql` adds a database-level one-trial-per-workspace constraint to close concurrent trial-start races. Both migrations are source only and have not been applied. No real payment gateway, recurring charge, invoice generation or provider webhook is active. See `docs/agents-platform/PHASE_8_PROGRESS.md` for the implementation boundary and remaining work.
 
 An hourly Worker scheduled handler now runs source-level billing housekeeping: expire elapsed trials, honour period-end cancellations and apply scheduled downgrades at their effective boundary. It does not charge, renew or process payment-provider events. It checks that the billing migration exists before processing. The cron is configured in Wrangler but is not active until an approved deployment. No tests, typechecks, builds or migrations have been run for this change.
+
+### Atomic monthly message quota — source implementation
+
+Migration `0007_atomic_message_quotas.sql` creates monthly usage counters and an idempotent reservation ledger. The trusted internal API uses an atomic D1 upsert so concurrent reservations cannot take the counter above the plan's `monthlyMessages` entitlement. A denied reservation returns HTTP 429. The API fails closed if the plan quota is missing or invalid.
+
+The Marketplace API and Agent Runtime currently use separate D1 bindings. The endpoint is implemented, but the runtime-to-marketplace service binding/caller is not yet connected. Do not mark monthly message quota end-to-end complete until that host integration and tests are in place. Configure `BILLING_INTERNAL_TOKEN` as a Worker secret; never put it in `[vars]`, browser code, or source control.
