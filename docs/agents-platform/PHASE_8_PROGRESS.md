@@ -69,15 +69,39 @@ A first server-side quota slice has now been added on `feat/bishora-agent-app`:
 
 This is source implementation only. Monthly message/request quota enforcement is not yet connected to an atomic runtime reservation path, and channel-specific quotas/overage policy remain open. No tests, typechecks, builds or migrations were run.
 
+## Owner-facing Phase 8 status (7 items from the approved screenshot)
+
+The seven-item view below is the current progress summary. "Partial" means source exists but the complete live workflow is not yet verified.
+
+| # | Owner task | Status | What is present / what remains |
+|---|---|---|---|
+| 1 | Monthly/yearly subscription lifecycle | PARTIAL | Plan records carry monthly/yearly intervals; Free trial, cancellation-at-period-end and plan-change requests exist. Paid checkout, proration, provider-confirmed period transitions and a complete paid lifecycle remain. |
+| 2 | Monthly messages quota enforcement | NOT COMPLETE | Knowledge-document, team-member and agent-assignment limits have source-level checks. Monthly message quota is not enforceable yet because agent-runtime usage ingestion is not connected to the marketplace billing ledger; atomic reservation must be added at the real runtime entry point. |
+| 3 | Payment Gateway integration | BLOCKED — OWNER INPUT | Checkout intentionally fails closed. A provider choice, merchant onboarding/KYC, credentials and webhook secret are required. No real charge is attempted. |
+| 4 | Invoice generation and history | PARTIAL | Invoice/payment tables and tenant-scoped history API/UI exist. Actual invoice issuance, invoice numbering policy, tax/GST rules, PDF/email delivery, refunds and credit notes remain. |
+| 5 | Automatic renewal | NOT COMPLETE | No recurring payment mandate or renewal scheduler is connected. The new hourly lifecycle job does not charge or renew subscriptions. |
+| 6 | Failed-payment retry and recovery | NOT COMPLETE | Payment-attempt schema can store outcomes, but verified provider webhooks, retry schedule, dunning, grace-period recovery and suspension flow are not connected. |
+| 7 | Automatic upgrade/downgrade application | PARTIAL | Upgrade/downgrade requests are recorded. Downgrades now have a scheduled period-boundary application path; upgrades remain pending verified payment confirmation. |
+
+### New source implementation — scheduled lifecycle housekeeping
+
+- Added an hourly Cloudflare Worker scheduled event on the existing feature branch.
+- Added an idempotent billing lifecycle processor that expires trials after their configured end, honours cancellation-at-period-end, and applies an already-requested downgrade only after its effective period boundary.
+- Month/year period calculation clamps dates to the last valid day of the target month (for example, January 31 to February's final day).
+- The processor first checks for the Phase 8 billing schema. If migration 0005 is not applied, it safely reports schema-not-ready and performs no billing writes.
+- This job never creates a charge, never marks a payment as captured, and never auto-renews a paid subscription.
+
+**Verification boundary:** source commits only. No migration was applied, no cron was deployed/activated in Cloudflare, and no tests/typecheck/build were run. The feature is not considered production-verified.
+
 ## Remaining implementation
 
-1. Monthly/yearly paid subscription lifecycle and proration rules.
+1. Complete monthly/yearly paid subscription lifecycle and proration rules; the hourly job currently handles only trial expiry, scheduled cancellation and approved downgrades.
 2. Complete plan entitlement/quota enforcement: monthly message/request limits with atomic runtime reservations, channel-specific quotas and any approved overage policy. Knowledge-document, team-member and agent-assignment hard limits are now implemented in source only.
 3. Approved Razorpay/other payment gateway adapter, order creation, signature verification and secrets.
 4. Invoice generation, tax/GST rules, PDF/email delivery, credit notes/refunds and invoice numbering policy.
 5. Renewal scheduler and verified recurring-payment lifecycle.
 6. Failed-payment retry schedule, dunning notifications, grace period and suspension/recovery workflow.
-7. Apply scheduled downgrades and upgrades only after payment/period conditions; prevent entitlement race conditions.
+7. Complete upgrade application after verified payment confirmation; harden scheduled downgrade concurrency/idempotency and add lifecycle tests.
 8. Customer Workspace billing UI and platform-admin plan/subscription management polish.
 9. Verified payment webhook routes, replay protection, reconciliation and audit trail.
 10. Consolidated tests, typecheck, build, local migration verification and security review after all phase implementation is ready.
@@ -92,7 +116,7 @@ This is source implementation only. Monthly message/request quota enforcement is
 
 ## Verification and operational restrictions
 
-- No tests, typechecks, builds, migrations, provider calls, real payments or deployments have been run.
+- No tests, typechecks, builds, migrations, provider calls, real payments or deployments have been run. The new hourly lifecycle code is source-only and is not activated until a deployment with migration 0005 is approved.
 - The new migration `0005_saas_billing.sql` is not applied. Existing Phase 5–7 migrations/configuration also remain subject to the previously documented consolidated verification.
 - Do not mark billing features complete until verified end-to-end with provider sandbox and webhook reconciliation.
 - Work only on `feat/bishora-agent-app`; never edit/commit/merge/deploy from `main`.
