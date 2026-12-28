@@ -76,7 +76,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const b=await body(req);if(!b)return fail("INVALID_BODY","A JSON object is required.",400);
   const name=clean(b.clinicName,140),timezone=clean(b.timezone,80)||"Asia/Kolkata",address=clean(b.address,300),phone=clean(b.contactPhone,25),description=clean(b.description,1000);
   if(name.length<2||phone&&!/^\+?[0-9 ()-]{7,20}$/.test(phone))return fail("VALIDATION_ERROR","Valid clinic name and contact phone are required.",400);
-  const prior=await env.DB.prepare("SELECT t.id,t.slug FROM tenants t JOIN clinic_staff s ON s.tenant_id=t.id WHERE s.identity_subject=? AND s.role='clinic_admin' AND s.status='active' LIMIT 1").bind(claims.sub).first<{id:string;slug:string}>();
+  const prior=await env.DB.prepare("SELECT t.id,t.slug,s.id AS staffId FROM tenants t JOIN clinic_staff s ON s.tenant_id=t.id WHERE s.identity_subject=? AND s.role='clinic_admin' AND s.status='active' LIMIT 1").bind(claims.sub).first<{id:string;slug:string}>();
   if(prior)return reply({tenantId:prior.id,slug:prior.slug,alreadyOnboarded:true});
   const tenantId=makeId("clinic"),staffId=makeId("staff"),base=name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48)||"clinic",slug=base+"-"+crypto.randomUUID().slice(0,8);
   await env.DB.batch([
@@ -84,7 +84,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
    env.DB.prepare("INSERT INTO clinic_profiles(tenant_id,legal_name,address,contact_email,contact_phone,public_description,booking_enabled) VALUES(?,?,?,?,?,?,0)").bind(tenantId,name,address||null,claims.email,phone||null,description||null),
    env.DB.prepare("INSERT INTO clinic_staff(id,tenant_id,identity_subject,display_name,email,role,status) VALUES(?,?,?,?,?,'clinic_admin','active')").bind(staffId,tenantId,claims.sub,clean(claims.name,100)||claims.email,claims.email)
   ]);
-  return reply({created:true,tenantId,slug,bookingEnabled:false},201);
+  return reply({created:true,tenantId,slug,staffId,bookingEnabled:false},201);
  }
  if(path==="/api/clinic/staff/invitations/accept"&&method==="POST"){
   const claims=await verify(req,env);if(!claims)return fail("AUTH_REQUIRED","Verified Firebase sign-in is required.",401);
