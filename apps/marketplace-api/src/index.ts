@@ -1,6 +1,6 @@
 import { handleCustomerWorkspace } from "./customer-workspace.js";
 import { handlePlatformAdmin } from "./platform-admin.js";
-import { handleBilling, processBillingLifecycle } from "./billing.js";
+import { handleBilling, handleInternalBillingUsage, processBillingLifecycle } from "./billing.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -9,6 +9,7 @@ interface Env {
   DEMO_MESSAGE_LIMIT?: string;
   ADMIN_API_TOKEN?: string;
   FIREBASE_PROJECT_ID?: string;
+  BILLING_INTERNAL_TOKEN?: string;
   KNOWLEDGE_BUCKET?: R2Bucket;
 }
 type JsonRecord = Record<string, unknown>;
@@ -160,6 +161,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
       .bind(enquiryId, name, businessName || null, email, phone || null, agentSlug || null, budgetBand, requirements, new Date().toISOString()).run();
     return json({ accepted: true, enquiryId, message: "Your enquiry has been received. The BISHORA team can review it through its secured operations workflow." }, 201);
   }
+  const internalUsageResponse = await handleInternalBillingUsage(request, env);
+  if (internalUsageResponse) return internalUsageResponse;
   const billingResponse = await handleBilling(request, env);
   if (billingResponse) return billingResponse;
   const platformAdminResponse = await handlePlatformAdmin(request, env);
