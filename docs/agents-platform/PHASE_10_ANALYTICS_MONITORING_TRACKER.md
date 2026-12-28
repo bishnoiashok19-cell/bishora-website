@@ -196,3 +196,23 @@ The following Phase 10 source changes were committed on `feat/bishora-agent-app`
 - `98721298546717a84cc58b086be9c9a9db0dfc8c` — authenticated clinic analytics endpoint
 
 **Phase 10 remains IN PROGRESS.** Source work is materially advanced, but none of the seven checklist items is marked complete until UI, deployment-independent tests and consolidated verification establish acceptance.
+
+
+### Frontend reporting surfaces added — 2026-12-28
+- `src/pages/PlatformAdmin.tsx`: added an Analytics & Monitoring tab that calls the new platform analytics endpoint and displays agent usage proxy, tenant cost/usage, conversation status, operational error summary and daily usage. The page labels marketplace-only coverage and warns that appointment conversion is a separate clinic data source.
+- `src/pages/CustomerDashboard.tsx`: customer Usage & Billing view now displays per-agent usage/cost, per-provider requests/tokens and conversation status using the authenticated tenant usage report endpoint.
+- Commits:
+  - `1e35cc2750df6bdadffa2f560ef1aeb61e0e426b` — platform analytics dashboard tab
+  - `2e0163ab061b8f3cba9079f423facdaaaad53337` — customer usage report UI
+
+### Updated acceptance status
+All seven official Phase 10 areas now have source-level implementation work or instrumentation in the relevant service/UI surfaces, but **all seven remain Partial pending verification and product-level completeness**:
+- Agent performance: clinic admin analytics endpoint + platform usage proxy dashboard. Tool-level performance, p95 and full event coverage remain.
+- Conversations/resolutions: customer report and clinic handoff/conversation aggregates. Explicit resolution outcome taxonomy remains.
+- Appointment conversion: clinic event capture + clinic admin analytics endpoint. Unique visitor/session deduplication remains.
+- Model/API usage: tenant and platform reports with agent/provider/model dimensions. Failed API call/latency coverage and cross-database reconciliation remain.
+- Customer usage reports: tenant API and customer workspace breakdown UI. Export and broader report filtering remain.
+- Platform error monitoring: admin analytics error summary plus existing operational log view. Unified worker telemetry and verified alert delivery remain.
+- Cost per tenant and agent: clinic and marketplace cost breakdowns. Actual provider invoice reconciliation and currency normalization remain.
+
+No test, typecheck, build, migration application, deployment or live integration verification has been performed. The migration file remains unapplied.
