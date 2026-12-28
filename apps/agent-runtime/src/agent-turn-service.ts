@@ -142,6 +142,17 @@ export class AgentTurnService {
         ...(selection.temperature !== undefined ? { temperature: selection.temperature } : {}),
         priorMessages,
         ...(this.deps.confirmExternalAction ? { confirmExternalAction: this.deps.confirmExternalAction } : {}),
+        onToolEvent: async (event) => {
+          await this.deps.events.write({
+            id: this.deps.createId("evt"), tenantId, agentId: agent.id,
+            correlationId: session.correlationId,
+            type: event.outcome === "completed" ? "tool.completed" : "tool.failed",
+            occurredAt: (this.deps.now?.() ?? new Date()).toISOString(),
+            durationMs: event.durationMs,
+            ...(event.errorCode ? { errorCode: event.errorCode } : {}),
+            metadata: { toolId: event.toolId, status: event.outcome },
+          });
+        },
         buildSystemInstruction: async () => systemPrompt,
       }, session, { text: input.text, locale: input.locale });
 
