@@ -212,7 +212,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
 
   if (resource === "appointments" && request.method === "POST") {
-    if (tenant.booking_enabled !== 1) return error("BOOKING_DISABLED", "Online appointment booking is not enabled for this clinic.", 403);
+    if (tenant.booking_enabled !== 1) return error("Online appointment booking is not enabled for this clinic.", 403, "BOOKING_DISABLED");
     const rawBody = await readJsonObject(request);
     if (!rawBody) {
       return error("Request body must be a valid JSON object within the allowed size.", 400, "INVALID_JSON_OR_BODY");
