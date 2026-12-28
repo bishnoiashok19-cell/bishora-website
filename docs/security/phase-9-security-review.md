@@ -10,9 +10,9 @@ This review records the controls found in source and the additional source chang
 
 ## Work completed in source during this pass
 
-1. **Authorization-denial audit events:** all 28 explicit `FORBIDDEN` branches in `src/clinic-management.ts` now append a tenant-scoped `access.denied` event to `clinic_audit_events` before returning 403. This records the denied action category and route path, not request bodies or patient data.
-2. **Rate-limit implementation and migration reviewed:** `src/security-controls.ts` contains D1-backed fixed-window limits, stores only a SHA-256 hash of the Cloudflare client IP plus a route bucket, returns 429 with `Retry-After`, and fails closed with 503 if the limiter store is unavailable. Migration `0013_clinic_api_rate_limits.sql` creates the counter table.
-3. **Existing rate-limit tests reviewed:** `test/phase9-security-controls.test.ts` covers preflight bypass, unrelated routes, allowed requests, 429 behaviour, fail-closed behaviour and raw-IP non-persistence. Tests have NOT been run in this pass.
+1. **Authorization guard correction and denial auditing:** source inspection found that 28 role-check lines had an unbraced `if` followed by an unconditional `return fail(...)`. This meant authorized staff were also denied access. Commit `ad3a1da686942cd7853d4cc6cfc19527967539f7` wrapped each audit-and-deny pair in the intended condition. Authorized roles can now proceed past those guards; unauthorized roles still append a tenant-scoped `access.denied` event before returning 403. This is a source correction only and has not been tested.
+2. **Rate-limit implementation extended:** `src/security-controls.ts` contains D1-backed fixed-window limits, stores only a SHA-256 hash of the Cloudflare client IP plus a route bucket, returns 429 with `Retry-After`, and fails closed with 503 if the limiter store is unavailable. Migration `0013_clinic_api_rate_limits.sql` creates the counter table. Commit `06d62c2585b7b13e0abb1a098a441c06c325b182` adds a 120-requests-per-minute IP bucket for provider webhook ingress as defence in depth; signed webhook verification and replay protection remain required.
+3. **Rate-limit tests extended but not run:** `test/phase9-security-controls.test.ts` covers preflight bypass, unrelated routes, allowed requests, 429 behaviour, fail-closed behaviour, raw-IP non-persistence and the provider-webhook 429 limit. Tests have NOT been run in this pass.
 4. **Existing retention worker reviewed:** the scheduled handler deletes expired clinic chat sessions according to each tenant's `chat_retention_days` and removes stale chat/API rate-limit counters. It also dispatches due messages. This is not a complete patient-data retention/deletion lifecycle.
 5. **Existing consent controls reviewed:** channel consent can be recorded and revoked; outbound messages require a current purpose-matched consent record. Templates and delivery records are tenant-scoped.
 6. **Existing authentication and access-scope controls reviewed:** clinic routes derive staff identity from verified Firebase claims; role checks and tenant-scoped SQL are present; doctor patient/record access is restricted to patients with appointments assigned to the linked doctor.
@@ -27,9 +27,9 @@ This review records the controls found in source and the additional source chang
 | 3 | Data minimization and retention | Chat-session retention cleanup exists | Define retention for appointments, patient records, logs, exports and backups; implement approved schedules and deletion evidence |
 | 4 | Data export and account deletion | Patient-record deletion exists | Authenticated patient/tenant export, identity verification, safe deletion workflow, R2 cleanup, legal retention/hold rules and tests |
 | 5 | Encryption and secret rotation | Cloudflare-managed storage encryption may apply at provider layer; secrets are environment bindings | Confirm provider guarantees/settings; add application-level encryption only with approved key management; document rotation and recovery; scan repository/history for secrets |
-| 6 | Access-denial audit events | Implemented for 28 explicit clinic-management 403 branches | Add tests for every role/resource; cover denials in other handlers and unauthenticated attempts without leaking identifiers; verify audit table migration |
+| 6 | Access-denial audit events | 28 clinic-management role-denial branches corrected to audit only when the role condition fails; source-only | Test every role/resource; cover other handlers and unauthenticated attempts; verify audit migration and audit-failure behaviour |
 | 7 | Backup and restore | No verified backup/restore workflow | Configure D1/R2 backup/export destination, schedule, retention, access policy, restore procedure and a successful isolated restore drill |
-| 8 | Rate limiting | D1 limiter, migration and unit tests exist in source | Run tests; verify migration; add load/concurrency tests; review per-route quotas and trusted edge IP behaviour |
+| 8 | Rate limiting | D1 limiter plus provider-webhook ingress bucket and source test added; not run | Run tests; verify migration; add load/concurrency tests; review all route quotas and trusted edge IP behaviour |
 | 9 | API validation | Bounded JSON parsing and multiple field checks exist | Inventory every route/body/query/header; add schema-level validation and negative tests for all inputs |
 | 10 | Final security audit | Not completed | Run full suite, dependency/security scans, migration tests, authorization matrix, abuse tests and independent review |
 | 11 | Server-side authentication | Firebase token verification and opaque session authentication code exist | Reconcile the two auth paths, validate every endpoint, session lifecycle, revocation and production configuration |
@@ -81,3 +81,11 @@ Do not run the tests now; the owner requested a single consolidated OpenCode ver
 - Do not connect a payment, messaging or AI provider without the owner's approval and configured secrets.
 - Use synthetic data only. Do not put real patient data in test fixtures, logs or demo tenants.
 - Mark Phase 9 complete only after implementation, consolidated tests, environment checks and security review all pass.
+
+
+## Additional source changes — 2026-12-28
+
+- Fixed 28 unbraced authorization guards in `apps/clinic-api/src/clinic-management.ts`. Before the fix, the `return fail(...)` executed unconditionally after the audit call, denying authorized clinic staff as well. The fix makes the denial conditional and preserves denial-event recording for unauthorized roles. Commit: `ad3a1da686942cd7853d4cc6cfc19527967539f7`.
+- Added a defensive 120/minute IP-based rate-limit bucket for `/api/webhooks/*` while retaining provider signature verification and replay checks. Commit: `06d62c2585b7b13e0abb1a098a441c06c325b182`.
+- Added a webhook rate-limit regression test. Commit: `2e0a68084eef65a15b23701fb4a9bf6e478ab850`.
+- No test, typecheck, build, migration, backup/restore exercise, deployment or production operation was run. The user requested consolidated testing of all 12 phases later; this restriction remains in force.
