@@ -28,7 +28,7 @@ export class D1ConversationRepository implements ConversationRepository {
 export class D1KnowledgeRepository implements KnowledgeRepository {
   constructor(private readonly db: D1Database) {}
   async search(tenantId: string, query: string, limit: number): Promise<readonly KnowledgeChunk[]> {
-    const terms = [...new Set(query.toLocaleLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) ?? [])].slice(0,8);
+    const terms = [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].slice(0,8);
     if (!terms.length) return [];
     const conditions = terms.map(() => "(LOWER(title) LIKE ? OR LOWER(chunk_text) LIKE ?)").join(" OR ");
     const bindings = terms.flatMap((term) => [`%${term}%`, `%${term}%`]);
