@@ -151,6 +151,8 @@ New source hardening:
 - Marketplace admin enquiry GET/PATCH routes have separate daily D1-backed limits.
 - Clinic management JSON parser enforces a 64 KB streamed-body cap.
 - Public appointment booking parser enforces a 16 KB streamed-body cap.
+- Public clinic chat now enforces an 8 KB streamed-body cap, JSON media type, fatal UTF-8 decoding, object shape and a single allowed message field.
+- Provider webhook bodies are streamed with a 256 KB cap and fatal UTF-8 decoding before signature verification and JSON parsing.
 - Marketplace responses now add frame, referrer, permissions and HTTPS HSTS headers.
 
 Remaining:
@@ -189,6 +191,12 @@ Required consolidated checks (OpenCode, all 12 phases, when Ashok authorizes):
 - isolated D1/R2 backup restore rehearsal;
 - Cloudflare bindings, D1/R2 permissions, secrets and production configuration review;
 - severity-ranked findings with owner, fix, retest evidence and sign-off.
+
+## Consolidated tracker and backup configuration template
+
+- Nine-package tracker: docs/security/PHASE_9_CONSOLIDATED_IMPLEMENTATION_TRACKER.md
+- Safe placeholder-only backup/restore template: docs/security/phase-9-backup-restore-config.example.yaml
+- The YAML is a planning template, not an active Cloudflare backup configuration. It intentionally contains no real resource IDs or credentials. Owner approval and isolated restore evidence are still required.
 
 ## Repository safety boundaries
 
