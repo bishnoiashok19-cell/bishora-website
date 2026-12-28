@@ -4,6 +4,7 @@ import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { ScrollToTop } from './components/layout/ScrollToTop';
 import { RouteAnalytics } from './components/layout/RouteAnalytics';
+import { AnalyticsConsent } from './components/layout/AnalyticsConsent';
 import { WhatsAppButton } from './components/WhatsAppButton';
 import { genericServices, getServiceSubServices, servicePath, subServicePath } from './data/servicePages';
 import { seoSubServices } from './data/seoSubServices';
@@ -32,6 +33,7 @@ const IndustryCategory = lazy(() => import('./pages/IndustryCategory'));
 const IndustrySubcategory = lazy(() => import('./pages/IndustrySubcategory'));
 const BusinessType = lazy(() => import('./pages/BusinessType'));
 const NotFound = lazy(() => import('./pages/NotFound'));
+const Privacy = lazy(() => import('./pages/Privacy'));
 
 function RouteFallback() {
   return (
@@ -51,6 +53,7 @@ export default function App() {
     <>
       <ScrollToTop />
       <RouteAnalytics />
+      <AnalyticsConsent />
       <Navbar />
 
       <main id="main-content">
@@ -98,6 +101,7 @@ export default function App() {
             <Route path="/portfolio" element={<Portfolio />} />
             <Route path="/portfolio/:slug" element={<CaseStudy />} />
             <Route path="/contact" element={<Contact />} />
+            <Route path="/privacy" element={<Privacy />} />
             <Route path="/industries" element={<Industries />} />
             <Route
               path="/industries/:industrySlug"
