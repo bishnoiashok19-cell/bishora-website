@@ -104,3 +104,35 @@ Phase 11 is **not complete**. This slice closes the missing catalogue/type-level
 - `503b1b28373a9b1daf4990abc198de3686a81f83` — tenant-scoped vertical request intake/list API.
 - `71318297815082928abccb52d3064129229f3063` — Phase 11 request queue migration.
 - `d11a4cc56811712214997f282a50d1af31269707` — audited request status workflow.
+
+## Item 4 — six operational agent workflow foundation (source update)
+
+The six operational agents in this item are Clinic AI, Sales, Real Estate, Restaurant, E-commerce and Local Business. CRM integration remains outside this item and is not implemented here.
+
+### Completed in this source slice
+
+- Added `apps/agent-runtime/src/vertical-workflows.ts` with a shared tenant-scoped workflow service for the six operational verticals.
+- Added strict vertical-to-request-type allowlists and per-vertical request field allowlists.
+- Added bounded payload validation, rejection of unknown/sensitive fields, conversation scope checks, agent/session matching and role checks.
+- Added a read-only lookup path that can use an explicitly supplied tenant-owned vertical adapter, with tenant-filtered knowledge retrieval as the fallback.
+- Added a request-intake path that delegates persistence to an idempotency-aware request port, then creates a staff handoff and records a safe audit event.
+- Added a public export from the runtime entry point.
+- Extended the audit metadata allowlist to retain only safe vertical handoff metadata (`vertical`, `requestId`, `requestStatus`).
+- Added `apps/agent-runtime/test/phase11-vertical-workflows.test.ts` covering all six vertical request categories, tenant mismatch rejection, unknown field rejection, cross-tenant knowledge filtering and disabled-agent rejection.
+
+### Not completed / release blockers
+
+- The new workflow service is not yet wired into the authenticated Marketplace/Clinic API routes or the production agent-turn composition root.
+- Concrete tenant-owned read adapters and persistence adapters are still required for each vertical.
+- Clinic appointment scheduling must be wired to the existing Clinic API appointment repository; the shared request queue is not a replacement for appointment booking.
+- Sales CRM connection, lead sync and follow-up remain excluded and belong to Phase 11 item 5.
+- Real Estate property inventory and viewing calendar provider connections remain pending.
+- Restaurant authoritative menu, table availability and reservation provider connections remain pending.
+- E-commerce verified customer/order lookup and store order/return provider connections remain pending.
+- Local Business service catalogue, staff availability and booking calendar connections remain pending.
+- Provider credentials, per-tenant connection ownership/scopes/rotation, runtime enable enforcement, staff dashboard assignment/notifications and end-to-end verification remain pending.
+- Tests have been authored but not executed. No migration was applied, no production database was touched, and no deployment was made.
+
+### Current truthful status
+
+**Shared workflow foundation added; item 4 remains IN PROGRESS.** The new service is source code, not proof of live provider integration or production operation. Keep all six agent definitions disabled until concrete adapters, authenticated route wiring, tests and owner approval are complete.
