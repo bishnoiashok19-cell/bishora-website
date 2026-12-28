@@ -185,6 +185,18 @@ export class ToolRegistry {
     return this.definitions.get(toolId);
   }
 
+  listForAgent(agent: AgentDefinition, role: AgentRole): readonly ModelToolSpec[] {
+    return Object.freeze(agent.toolIds.flatMap((toolId) => {
+      const tool = this.definitions.get(toolId);
+      if (!tool || !tool.allowedRoles.includes(role)) return [];
+      return [{
+        name: tool.id,
+        description: tool.description,
+        parameters: tool.parameters ?? { type: "object", properties: {} },
+      }];
+    }));
+  }
+
   async execute(
     session: AgentSession,
     agent: AgentDefinition,
@@ -384,31 +396,54 @@ export async function runAgent(
   }
 }
 
-export * from "./identity.js";
+export * from "./config.js";
+
+export {
+  AuthenticationError,
+  hasPermission,
+  requirePermission,
+  appointmentScope,
+  assertTenantScope as assertIdentityTenantScope,
+} from "./identity.js";
+export type {
+  TenantRole, MembershipStatus, VerifiedIdentity, TenantMembership,
+  AuthenticatedPrincipal, IdentityVerifier, MembershipRepository, ClinicPermission,
+} from "./identity.js";
 export * from "./tenant.js";
 export * from "./session.js";
 export * from "./audit.js";
 
 export * from "./providers.js";
-
 export * from "./provider-adapters.js";
 export * from "./model-selection.js";
 export * from "./prompts.js";
 export * from "./conversation-memory.js";
-export * from "./knowledge-base.js";
+export { splitKnowledgeText, TenantKnowledgeBase } from "./knowledge-base.js";
+export type {
+  KnowledgeDocument as KnowledgeBaseDocument, KnowledgeChunk, KnowledgeRepository,
+} from "./knowledge-base.js";
 export * from "./usage-metering.js";
 export * from "./agent-observability.js";
-export * from "./human-handoff.js";
+export { HumanHandoffService } from "./human-handoff.js";
+export type {
+  HandoffStatus, HandoffRequest as AgentHandoffRequest, HandoffRepository,
+} from "./human-handoff.js";
 
 export * from "./budget-guard.js";
-
 export * from "./agent-turn-service.js";
-
 export * from "./provider-registry-factory.js";
 
-
-export * from "./customer-workspace.js";
-
+export {
+  customerWorkspaceHasPermission,
+  assertCustomerWorkspacePermission,
+  validateBusinessProfileInput,
+} from "./customer-workspace.js";
+export type {
+  CustomerWorkspaceRole, WorkspaceMembershipStatus, CustomerSession, BusinessProfile,
+  WorkspaceMembership, PurchasedAgent, AgentConfiguration, ConversationSummary,
+  UsageBillingSummary, WorkspacePermission, CustomerWorkspaceRepository,
+} from "./customer-workspace.js";
 export * from "./customer-workspace-service.js";
+
 export * from "./channels.js";
 export * from "./vertical-workflows.js";
