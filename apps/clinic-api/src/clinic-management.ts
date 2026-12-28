@@ -18,7 +18,7 @@ async function verify(req:Request,env:ClinicEnv):Promise<Claims|null>{
   if(!jwks||jwks.expires<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return null;jwks={keys:(await r.json() as {keys:JsonWebKey[]}).keys,expires:Date.now()+3600000}}
   const key=jwks.keys.find(k=>(k as JsonWebKey&{kid?:string}).kid===header.kid);if(!key)return null;
   const publicKey=await crypto.subtle.importKey("jwk",key,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-  return await crypto.subtle.verify("RSASSA-PKCS1-v1_5",publicKey,decode(parts[2]),new TextEncoder().encode(parts[0]+"."+parts[1]))?c:null;
+  return await crypto.subtle.verify("RSASSA-PKCS1-v1_5",publicKey,new Uint8Array(decode(parts[2])).buffer as ArrayBuffer,new TextEncoder().encode(parts[0]+"."+parts[1]))?c:null;
  }catch{return null}
 }
 async function activeStaff(req:Request,env:ClinicEnv):Promise<{claims:Claims;staff:Staff}|null>{
