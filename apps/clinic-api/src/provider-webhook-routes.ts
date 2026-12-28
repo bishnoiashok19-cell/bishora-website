@@ -9,7 +9,7 @@ async function verifyResend(raw:string,req:Request,secret:string|undefined):Prom
  if(!id||!/^\d{10}$/.test(ts)||Math.abs(Date.now()/1000-Number(ts))>300)return false;
  const keyText=secret.startsWith("whsec_")?secret.slice(6):secret;
  let keyBytes:Uint8Array;try{keyBytes=Uint8Array.from(atob(keyText),c=>c.charCodeAt(0))}catch{return false}
- const key=await crypto.subtle.importKey("raw",keyBytes,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const key=await crypto.subtle.importKey("raw",new Uint8Array(keyBytes).buffer as ArrayBuffer,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  const expected= btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(id+"."+ts+"."+raw)))));
  return sig.split(" ").some(part=>{const [version,value]=part.split(",");return version==="v1"&&equal(value||"",expected)});
 }
