@@ -27,6 +27,49 @@ async function rateLimit(db: D1Database, key: string, limit: number, windowSecon
   const row = await db.prepare("SELECT request_count FROM clinic_chat_rate_limits WHERE rate_key=?").bind(key).first<{request_count:number}>();
   return (row?.request_count ?? limit + 1) <= limit;
 }
+const MAX_CHAT_BODY_BYTES = 8 * 1024;
+
+async function readChatBody(request: Request): Promise<{ message: string } | null> {
+  const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json" && !contentType.endsWith("+json")) return null;
+  const declared = request.headers.get("content-length");
+  if (declared !== null && (!/^\d+$/.test(declared.trim()) || Number(declared) > MAX_CHAT_BODY_BYTES)) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_CHAT_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return null;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (Object.keys(record).some((key) => key !== "message") || typeof record.message !== "string") return null;
+    return { message: record.message };
+  } catch {
+    return null;
+  }
+}
+
 export async function handlePublicChat(request: Request, env: ChatEnv): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -81,8 +124,9 @@ export async function handlePublicChat(request: Request, env: ChatEnv): Promise<
     if (!await rateLimit(env.DB, "session:" + session.id, 12, 600)) {
       return fail("RATE_LIMITED", "Please wait before sending another message.", 429);
     }
-    const body = await request.json().catch(() => null) as {message?:unknown}|null;
-    const message = typeof body?.message === "string" ? body.message.trim() : "";
+    const body = await readChatBody(request);
+    if (!body) return fail("INVALID_BODY", "A bounded JSON object with a message field is required.", 400);
+    const message = body.message.trim();
     if (!message || message.length > 2000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(message)) {
       return fail("INVALID_MESSAGE", "Message must contain 1–2000 valid characters.", 400);
     }
