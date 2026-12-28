@@ -134,6 +134,7 @@ export function initAnalytics(): void {
   script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaMeasurementId)}`;
   document.head.appendChild(script);
 
+  window.gtag('consent', 'update', { analytics_storage: 'granted' });
   window.gtag('js', new Date());
   // Automatic page views are off: RouteAnalytics sends exactly one page_view
   // per route change, because an SPA navigation should count once and must
@@ -146,6 +147,11 @@ export function initAnalytics(): void {
   window.gtag('config', gaMeasurementId, { send_page_view: false });
 
   document.addEventListener('click', handleDocumentClick, true);
+}
+
+/** Stops further GA4 storage/collection after an explicit withdrawal. */
+export function revokeAnalyticsConsent(): void {
+  window.gtag?.('consent', 'update', { analytics_storage: 'denied' });
 }
 
 /** Sends one event with page context attached. */
