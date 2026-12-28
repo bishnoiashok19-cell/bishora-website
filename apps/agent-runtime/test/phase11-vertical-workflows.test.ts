@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentDefinition, AgentSession } from "../src/index.js";
 import {
-  VerticalAgentWorkflowService,\n  createOperationalAgentDefinitions,
+  VerticalAgentWorkflowService,
+  createOperationalAgentDefinitions,
   type OperationalAgentVertical,
   type VerticalRequestType,
 } from "../src/vertical-workflows.js";
