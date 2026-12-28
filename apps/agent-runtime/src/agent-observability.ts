@@ -5,7 +5,7 @@ export interface AgentEvent {
   readonly metadata?: Readonly<Record<string, string | number | boolean>>;
 }
 export interface AgentEventRepository { append(event: AgentEvent): Promise<void>; }
-const SAFE_METADATA = new Set(["channel", "providerId", "modelKey", "toolId", "reason", "status", "attempt"]);
+const SAFE_METADATA = new Set(["channel", "providerId", "modelKey", "toolId", "reason", "status", "attempt", "vertical", "requestId", "requestStatus"]);
 export class AgentEventLogger {
   constructor(private readonly repository: AgentEventRepository) {}
   async write(event: AgentEvent): Promise<void> {
