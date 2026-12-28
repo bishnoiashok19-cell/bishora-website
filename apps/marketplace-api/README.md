@@ -11,6 +11,18 @@ Private, non-deployed Cloudflare Worker for the Agent Marketplace.
 - `GET /api/admin/agent-enquiries` — token-protected internal enquiry review (optional `?status=new&limit=25`).
 - `PATCH /api/admin/agent-enquiries` — token-protected status update (`reviewing`, `quoted`, `closed`).
 
+## Customer billing (Phase 8 — source implementation)
+
+- `GET /api/customer/billing/plans` — active plan catalogue and effective entitlements.
+- `GET /api/customer/billing/overview` — tenant-scoped subscription, invoice and payment history, plan changes, plus current UTC-month message usage (`usedMessages`, `reservedMessages`, `monthlyLimit`, `remainingMessages`).
+- `POST /api/customer/billing/trial` — owner/admin-only single-use trial start.
+- `POST /api/customer/billing/checkout` — intentionally returns `PAYMENT_GATEWAY_NOT_CONFIGURED` until a provider is approved and configured.
+- `POST /api/customer/billing/change-plan` — records upgrade/downgrade requests; upgrade activation waits for verified payment.
+- `POST /api/customer/billing/cancel` — schedules or reverses cancellation at period end.
+- Trusted runtime-only `POST /api/internal/billing/usage/reserve` and `POST /api/internal/billing/usage/settle` endpoints atomically reserve, commit or release monthly message quota. They require `BILLING_INTERNAL_TOKEN` (minimum 32 characters) as a Worker secret and must only be called through a private service binding.
+
+Billing routes require a verified Firebase ID token and active tenant membership. The message usage object is API-ready; the customer dashboard still needs to render it. Migrations 0005–0007 are source only until the owner-authorized verification window. No real charges, recurring renewals or invoice issuance are enabled.
+
 ## Safety
 
 - No live model is called by the demo endpoints. Responses use synthetic examples only.
