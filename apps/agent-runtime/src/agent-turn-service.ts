@@ -6,6 +6,7 @@ import {
   type ModelProviderRegistry, type ToolRegistry,
 } from "./index.js";
 import type { ModelMessage } from "./index.js";
+import type { MessageQuotaPort } from "./marketplace-quota.js";
 
 export interface RuntimeTenantPolicyStore {
   find(tenantId: string): Promise<{
@@ -38,6 +39,8 @@ export interface AgentTurnDependencies {
   readonly budget: TenantBudgetGuard;
   readonly events: AgentEventLogger;
   readonly handoffs: HumanHandoffService;
+  /** When supplied, every billable turn reserves and settles one monthly message atomically. */
+  readonly messageQuota?: MessageQuotaPort;
   readonly createId: (prefix: string) => string;
   readonly confirmExternalAction?: (toolId: string, session: AgentSession) => boolean;
   readonly now?: () => Date;
@@ -123,7 +126,15 @@ export class AgentTurnService {
       metadata: { channel: session.channel, providerId: selection.providerId, modelKey: selection.modelKey },
     });
 
+    let quotaReservationId: string | undefined;
+    let quotaSettled = false;
     try {
+      if (this.deps.messageQuota) {
+        const reservation = await this.deps.messageQuota.reserve({
+          tenantId, agentId: agent.id, requestId: this.deps.createId("quota"),
+        });
+        quotaReservationId = reservation.reservationId;
+      }
       const output = await runAgent({
         config: this.deps.config, agents: this.deps.agents, tools: this.deps.tools,
         model: selection.provider, modelKey: selection.modelKey,
@@ -134,6 +145,10 @@ export class AgentTurnService {
         buildSystemInstruction: async () => systemPrompt,
       }, session, { text: input.text, locale: input.locale });
 
+      if (quotaReservationId && this.deps.messageQuota) {
+        await this.deps.messageQuota.settle({ reservationId: quotaReservationId, outcome: "commit" });
+        quotaSettled = true;
+      }
       const finished = this.deps.now?.() ?? new Date();
       let usageResult: AgentTurnResult["usage"];
       if (output.usage) {
@@ -171,6 +186,10 @@ export class AgentTurnService {
         ...(usageResult ? { usage: usageResult } : {}), budget,
       });
     } catch (cause) {
+      if (quotaReservationId && !quotaSettled && this.deps.messageQuota) {
+        try { await this.deps.messageQuota.settle({ reservationId: quotaReservationId, outcome: "release" }); }
+        catch { /* Keep the original runtime error; an unsettled reservation is visible for operator reconciliation. */ }
+      }
       const failed = this.deps.now?.() ?? new Date();
       await this.deps.events.write({
         id: this.deps.createId("evt"), tenantId, agentId: agent.id,
