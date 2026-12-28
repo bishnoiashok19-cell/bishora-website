@@ -79,6 +79,63 @@ export async function processBillingLifecycle(env:BillingEnv,now=new Date()):Pro
  return {schemaReady:true,expiredTrials:Number(trials.meta.changes||0),cancelledSubscriptions:Number(cancellations.meta.changes||0),appliedDowngrades:applied};
 }
 
+
+async function internalAuthorized(req:Request,env:BillingEnv):Promise<boolean>{
+ const expected=env.BILLING_INTERNAL_TOKEN?.trim()||"";
+ const supplied=req.headers.get("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]||"";
+ if(expected.length<32||!supplied)return false;
+ const [a,b]=await Promise.all([expected,supplied].map(v=>crypto.subtle.digest("SHA-256",new TextEncoder().encode(v))));
+ const x=new Uint8Array(a),y=new Uint8Array(b);let diff=x.length^y.length;
+ for(let i=0;i<Math.max(x.length,y.length);i++)diff|=(x[i]||0)^(y[i]||0);
+ return diff===0;
+}
+
+export async function handleInternalBillingUsage(req:Request,env:BillingEnv):Promise<Response|null>{
+ const path=new URL(req.url).pathname;
+ if(!path.startsWith("/api/internal/billing/usage/"))return null;
+ if(req.method!=="POST")return error("METHOD_NOT_ALLOWED","Use POST for internal usage operations.",405);
+ if(!await internalAuthorized(req,env))return error("INTERNAL_AUTH_REQUIRED","Trusted runtime credentials are required.",401);
+ const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+ if(path==="/api/internal/billing/usage/reserve"){
+  const tenantId=typeof body?.tenantId==="string"?body.tenantId.trim():"";
+  const agentId=typeof body?.agentId==="string"?body.agentId.trim():"";
+  const requestKey=typeof body?.requestId==="string"?body.requestId.trim():"";
+  if(!tenantId||tenantId.length>120||!agentId||agentId.length>100||!requestKey||requestKey.length>160)return error("VALIDATION_ERROR","Tenant, agent and unique requestId are required.",400);
+  const now=new Date(),stamp=now.toISOString(),periodStart=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString();
+  const current=await env.DB.prepare("SELECT pl.entitlements_json AS entitlementsJson FROM platform_subscriptions s JOIN platform_plans pl ON pl.id=s.plan_id WHERE s.tenant_id=? AND s.status IN ('trialing','active','past_due') AND (s.ends_at IS NULL OR s.ends_at>?) ORDER BY s.updated_at DESC LIMIT 1").bind(tenantId,stamp).first<{entitlementsJson:string}>();
+  const fallback=current?null:await env.DB.prepare("SELECT entitlements_json AS entitlementsJson FROM platform_plans WHERE id='plan_free_inr' AND active=1 LIMIT 1").first<{entitlementsJson:string}>();
+  let quota:unknown;
+  try{quota=JSON.parse((current||fallback)?.entitlementsJson||"{}").monthlyMessages}catch{return error("PLAN_QUOTA_NOT_CONFIGURED","Monthly message quota is not configured for this workspace.",503)}
+  if(typeof quota!=="number"||!Number.isSafeInteger(quota)||quota<0)return error("PLAN_QUOTA_NOT_CONFIGURED","Monthly message quota is missing or invalid.",503);
+  const reservationId=makeId("msgres");
+  await env.DB.batch([
+   env.DB.prepare("INSERT OR IGNORE INTO billing_message_reservations(id,tenant_id,request_key,agent_id,period_start,status,created_at,updated_at) VALUES(?,?,?,?,?,'pending',?,?)").bind(reservationId,tenantId,requestKey,agentId,periodStart,stamp,stamp),
+   env.DB.prepare("INSERT INTO billing_message_usage(tenant_id,period_start,used_messages,reserved_messages,updated_at) SELECT ?,?,0,1,? WHERE ? > 0 AND EXISTS(SELECT 1 FROM billing_message_reservations WHERE id=? AND status='pending') ON CONFLICT(tenant_id,period_start) DO UPDATE SET reserved_messages=billing_message_usage.reserved_messages+1,updated_at=excluded.updated_at WHERE billing_message_usage.used_messages+billing_message_usage.reserved_messages < ?").bind(tenantId,periodStart,stamp,quota,reservationId,quota),
+   env.DB.prepare("UPDATE billing_message_reservations SET status=CASE WHEN changes()=1 THEN 'reserved' ELSE 'denied' END,updated_at=? WHERE id=? AND status='pending'").bind(stamp,reservationId),
+  ]);
+  const saved=await env.DB.prepare("SELECT id,status,period_start AS periodStart FROM billing_message_reservations WHERE tenant_id=? AND request_key=?").bind(tenantId,requestKey).first<{id:string;status:string;periodStart:string}>();
+  if(!saved)return error("USAGE_RESERVATION_FAILED","The quota reservation could not be persisted.",500);
+  if(saved.status==="denied")return error("MONTHLY_MESSAGE_QUOTA_REACHED","This workspace has reached its monthly message limit.",429);
+  if(saved.status!=="reserved"&&saved.status!=="committed")return error("USAGE_RESERVATION_PENDING","The usage reservation is not ready; retry with the same requestId.",409);
+  const usage=await env.DB.prepare("SELECT used_messages AS used,reserved_messages AS reserved FROM billing_message_usage WHERE tenant_id=? AND period_start=?").bind(tenantId,saved.periodStart).first<{used:number;reserved:number}>();
+  return json({reserved:true,reservationId:saved.id,periodStart:saved.periodStart,usedMessages:Number(usage?.used||0),reservedMessages:Number(usage?.reserved||0),monthlyLimit:quota},201);
+ }
+ if(path==="/api/internal/billing/usage/settle"){
+  const reservationId=typeof body?.reservationId==="string"?body.reservationId.trim():"";
+  const outcome=body?.outcome;
+  if(!reservationId||reservationId.length>140||!(outcome==="commit"||outcome==="release"))return error("VALIDATION_ERROR","reservationId and commit/release outcome are required.",400);
+  const stamp=new Date().toISOString(),status=outcome==="commit"?"committed":"released";
+  const results=await env.DB.batch([
+   env.DB.prepare("UPDATE billing_message_reservations SET status=?,updated_at=? WHERE id=? AND status='reserved'").bind(status,stamp,reservationId),
+   env.DB.prepare("UPDATE billing_message_usage SET reserved_messages=MAX(0,reserved_messages-1),used_messages=used_messages+?,updated_at=? WHERE changes()=1 AND tenant_id=(SELECT tenant_id FROM billing_message_reservations WHERE id=? AND status=?) AND period_start=(SELECT period_start FROM billing_message_reservations WHERE id=? AND status=?)").bind(outcome==="commit"?1:0,stamp,reservationId,status,reservationId,status),
+  ]);
+  const saved=await env.DB.prepare("SELECT status FROM billing_message_reservations WHERE id=?").bind(reservationId).first<{status:string}>();
+  if(!saved)return error("RESERVATION_NOT_FOUND","Usage reservation was not found.",404);
+  return json({settled:Number(results[0]?.meta?.changes||0)===1,status:saved.status,alreadySettled:saved.status==="committed"||saved.status==="released"});
+ }
+ return error("NOT_FOUND","Internal usage route not found.",404);
+}
+
 export async function handleBilling(req:Request,env:BillingEnv):Promise<Response|null>{
  const u=new URL(req.url),path=u.pathname;if(!path.startsWith("/api/customer/billing/"))return null;
  const p=await principal(req,env);if(!p)return error("BILLING_AUTH_REQUIRED","Verified sign-in and an active workspace are required.",401);
