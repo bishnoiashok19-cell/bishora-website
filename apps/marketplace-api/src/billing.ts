@@ -153,6 +153,10 @@ export async function handleBilling(req:Request,env:BillingEnv):Promise<Response
    quotaSchema?env.DB.prepare("SELECT used_messages AS usedMessages,reserved_messages AS reservedMessages,period_start AS periodStart,updated_at AS updatedAt FROM billing_message_usage WHERE tenant_id=? AND period_start=? LIMIT 1").bind(p.tenantId,new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),1)).toISOString()).first<{usedMessages:number;reservedMessages:number;periodStart:string;updatedAt:string}>():Promise.resolve(null)
   ]);
   let entitlements:Record<string,unknown>={};try{entitlements=JSON.parse(String(sub?.entitlementsJson||"{}"))}catch{}
+  if(!sub||!["trialing","active","past_due"].includes(String(sub.status))){
+   const freePlan=await env.DB.prepare("SELECT entitlements_json AS entitlementsJson FROM platform_plans WHERE id='plan_free_inr' AND active=1 LIMIT 1").first<{entitlementsJson:string}>();
+   try{entitlements=JSON.parse(String(freePlan?.entitlementsJson||"{}"))}catch{entitlements={}}
+  }
   const messageLimit=Number(entitlements.monthlyMessages||0);
   const usage=usageRow?{...usageRow,monthlyLimit:messageLimit,remainingMessages:Math.max(0,messageLimit-Number(usageRow.usedMessages||0)-Number(usageRow.reservedMessages||0))}:{usedMessages:0,reservedMessages:0,monthlyLimit:messageLimit,remainingMessages:messageLimit,periodStart:new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),1)).toISOString(),updatedAt:null};
   return json({subscription:sub?{...sub,entitlements}:null,usage,invoices:inv.results,payments:pay.results,planChanges:changes.results,paymentGateway:{configured:false,provider:null},note:"No payment gateway is configured. Amounts and records shown here are persisted billing records only."});
