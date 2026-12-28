@@ -144,12 +144,13 @@ export async function handleBilling(req:Request,env:BillingEnv):Promise<Response
   return json({plans:rows.results.map(plan)});
  }
  if(path==="/api/customer/billing/overview"&&req.method==="GET"){
+  const quotaSchema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='billing_message_usage'").first<{name:string}>();
   const [sub,inv,pay,changes,usageRow]=await Promise.all([
    env.DB.prepare("SELECT s.id,s.status,s.starts_at AS startsAt,s.ends_at AS endsAt,s.trial_ends_at AS trialEndsAt,s.current_period_start AS periodStart,s.current_period_end AS periodEnd,s.cancel_at_period_end AS cancelAtPeriodEnd,s.provider,p.name AS planName,p.amount_minor AS amountMinor,p.currency,p.billing_interval AS billingInterval,p.entitlements_json AS entitlementsJson FROM platform_subscriptions s JOIN platform_plans p ON p.id=s.plan_id WHERE s.tenant_id=? ORDER BY s.created_at DESC LIMIT 1").bind(p.tenantId).first<Record<string,unknown>>(),
    env.DB.prepare("SELECT id,invoice_number AS invoiceNumber,status,currency,total_minor AS totalMinor,issued_at AS issuedAt,due_at AS dueAt,paid_at AS paidAt,created_at AS createdAt FROM billing_invoices WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20").bind(p.tenantId).all(),
    env.DB.prepare("SELECT id,provider,amount_minor AS amountMinor,currency,status,failure_code AS failureCode,failure_message_safe AS failureMessage,created_at AS createdAt FROM billing_payment_attempts WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20").bind(p.tenantId).all(),
    env.DB.prepare("SELECT id,change_type AS changeType,status,effective_at AS effectiveAt,created_at AS createdAt FROM billing_plan_change_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 10").bind(p.tenantId).all(),
-   env.DB.prepare("SELECT used_messages AS usedMessages,reserved_messages AS reservedMessages,period_start AS periodStart,updated_at AS updatedAt FROM billing_message_usage WHERE tenant_id=? AND period_start=? LIMIT 1").bind(p.tenantId,new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),1)).toISOString()).first<{usedMessages:number;reservedMessages:number;periodStart:string;updatedAt:string}>()
+   quotaSchema?env.DB.prepare("SELECT used_messages AS usedMessages,reserved_messages AS reservedMessages,period_start AS periodStart,updated_at AS updatedAt FROM billing_message_usage WHERE tenant_id=? AND period_start=? LIMIT 1").bind(p.tenantId,new Date(Date.UTC(new Date().getUTCFullYear(),new Date().getUTCMonth(),1)).toISOString()).first<{usedMessages:number;reservedMessages:number;periodStart:string;updatedAt:string}>():Promise.resolve(null)
   ]);
   let entitlements:Record<string,unknown>={};try{entitlements=JSON.parse(String(sub?.entitlementsJson||"{}"))}catch{}
   const messageLimit=Number(entitlements.monthlyMessages||0);
