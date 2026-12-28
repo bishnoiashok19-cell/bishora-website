@@ -39,7 +39,7 @@ export const businessAgentBlueprints: Readonly<Record<BusinessAgentVertical, Bus
     knowledgeRequirements: ["Approved product/service catalogue", "Published pricing and qualification rules", "Sales territory and escalation policy"],
     readOnlyCapabilities: ["Answer approved product and service FAQs", "Explain published pricing without negotiation promises", "Summarise prospect requirements"],
     approvalGatedActions: ["Create or update CRM lead", "Send email or WhatsApp follow-up", "Create quote or discount"],
-    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"],
+    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"] as const,
     activationRequirements: commonActivation,
   }),
   real_estate: Object.freeze({
@@ -51,7 +51,7 @@ export const businessAgentBlueprints: Readonly<Record<BusinessAgentVertical, Bus
     knowledgeRequirements: ["Verified property inventory with last-updated timestamps", "Approved property facts and disclosures", "Brokerage service areas and visit policy"],
     readOnlyCapabilities: ["Search only tenant-authorised property records", "Summarise matching property facts with source references", "Collect site-visit preferences without confirming availability"],
     approvalGatedActions: ["Reserve or change a viewing slot", "Send property documents", "Create or update CRM lead", "Make an offer or represent a property as available"],
-    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"],
+    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"] as const,
     activationRequirements: commonActivation,
   }),
   restaurant: Object.freeze({
@@ -63,7 +63,7 @@ export const businessAgentBlueprints: Readonly<Record<BusinessAgentVertical, Bus
     knowledgeRequirements: ["Current approved menu, prices and allergen declarations", "Opening hours and service areas", "Reservation and cancellation policy"],
     readOnlyCapabilities: ["Answer menu questions from current approved menu", "Share opening hours and published policies", "Collect reservation or catering requests"],
     approvalGatedActions: ["Confirm, change or cancel a reservation", "Place or modify an order", "Take payment or promise stock availability", "Send promotional messages"],
-    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"],
+    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"] as const,
     activationRequirements: commonActivation,
   }),
   ecommerce: Object.freeze({
@@ -75,7 +75,7 @@ export const businessAgentBlueprints: Readonly<Record<BusinessAgentVertical, Bus
     knowledgeRequirements: ["Published product catalogue", "Shipping, returns, refund and warranty policies", "Verified store API and customer-authentication contract"],
     readOnlyCapabilities: ["Answer product and policy FAQs", "Look up order status only after customer verification", "Prepare a support case summary"],
     approvalGatedActions: ["Cancel or amend an order", "Initiate return or refund", "Change customer address", "Send account or order data to an external channel"],
-    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"],
+    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"] as const,
     activationRequirements: commonActivation,
   }),
   local_services: Object.freeze({
@@ -87,7 +87,7 @@ export const businessAgentBlueprints: Readonly<Record<BusinessAgentVertical, Bus
     knowledgeRequirements: ["Verified business profile, address and opening hours", "Current service catalogue and approved prices", "Service area, availability and cancellation policy"],
     readOnlyCapabilities: ["Answer approved business FAQs", "Explain published services and prices", "Collect a lead or booking request without claiming confirmation"],
     approvalGatedActions: ["Confirm a booking or dispatch", "Change a service appointment", "Send WhatsApp or email", "Collect payment or promise a service slot"],
-    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"],
+    defaultAllowedRoles: ["business_owner", "staff", "public_visitor"] as const,
     activationRequirements: commonActivation,
   }),
   custom_business: Object.freeze({
@@ -99,7 +99,7 @@ export const businessAgentBlueprints: Readonly<Record<BusinessAgentVertical, Bus
     knowledgeRequirements: ["Business-owned source inventory", "Data classification and retention rules", "Integration owner and API documentation"],
     readOnlyCapabilities: ["Draft a workflow map", "Produce an integration and permission checklist", "Generate acceptance criteria for owner review"],
     approvalGatedActions: ["Create a production agent", "Enable tools or external integrations", "Import customer data", "Publish or activate a custom workflow"],
-    defaultAllowedRoles: ["business_owner", "staff"],
+    defaultAllowedRoles: ["business_owner", "staff"] as const,
     activationRequirements: [...commonActivation, "Explicit platform review of custom tools and data flows"],
   }),
 });
