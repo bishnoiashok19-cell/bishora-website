@@ -6,10 +6,11 @@ function policyFor(request: Request): RatePolicy | null {
   const { pathname } = new URL(request.url);
   const method = request.method.toUpperCase();
 
-  // Public chat has its own session/IP limiter; provider webhooks use
-  // signature verification and provider event idempotency instead.
-  if (pathname.startsWith("/api/public/chat/") || pathname.startsWith("/api/webhooks/")) {
-    return null;
+  // Public chat has its own session/IP limiter. Provider webhooks are signed
+  // and replay-protected, but still receive an edge-IP ceiling as defence in depth.
+  if (pathname.startsWith("/api/public/chat/")) return null;
+  if (pathname.startsWith("/api/webhooks/")) {
+    return { limit: 120, bucket: "provider-webhook" };
   }
 
   if (/^\/api\/public\/clinics\/[a-z0-9-]+\/appointments$/.test(pathname) && method === "POST") {
