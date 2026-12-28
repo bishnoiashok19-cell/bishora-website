@@ -156,7 +156,7 @@ export function revokeAnalyticsConsent(): void {
 
 /** Sends one event with page context attached. */
 export function trackEvent(name: string, params: AnalyticsParams = {}): void {
-  if (!analyticsEnabled) return;
+  if (!analyticsEnabled || !hasAnalyticsConsent()) return;
 
   const gtag = window.gtag;
   if (!gtag) return;
