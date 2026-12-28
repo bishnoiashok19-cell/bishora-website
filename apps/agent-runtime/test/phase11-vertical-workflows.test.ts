@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentDefinition, AgentSession } from "../src/index.js";
 import {
-  VerticalAgentWorkflowService,
+  VerticalAgentWorkflowService,\n  createOperationalAgentDefinitions,
   type OperationalAgentVertical,
   type VerticalRequestType,
 } from "../src/vertical-workflows.js";
@@ -54,6 +54,19 @@ function fixture(vertical: OperationalAgentVertical, tenantId = "tenant-a", crea
 }
 
 describe("Phase 11 six-agent operational workflow foundation", () => {
+  it("registers exactly the six operational agents as disabled and tool-free", () => {
+    const definitions = createOperationalAgentDefinitions();
+    expect(definitions.map((definition) => definition.id)).toEqual([
+      "clinic-ai-agent",
+      "sales-lead-agent",
+      "real-estate-agent",
+      "restaurant-agent",
+      "ecommerce-support-agent",
+      "local-business-agent",
+    ]);
+    expect(definitions.every((definition) => !definition.enabled && definition.toolIds.length === 0)).toBe(true);
+  });
+
   it.each(verticalCases)("accepts a tenant-scoped $vertical request and creates staff handoff", async (testCase) => {
     const f = fixture(testCase.vertical);
     const result = await f.service.execute({
