@@ -190,3 +190,25 @@ For the seven items in the owner's latest Phase 8 progress screenshot:
 - Clinic API tenant records live in a separate D1 database (`bishora-clinic-db`) from Marketplace customer tenants (`bishora-marketplace-db`). No explicit, verified clinic-tenant-to-marketplace-tenant mapping is present in the inspected schema.
 - Therefore, adding a Marketplace service binding to the clinic Worker and passing its local `tenantId` through would risk charging/enforcing quota against the wrong tenant or failing unpredictably. This host binding is intentionally not guessed or enabled.
 - The reusable AgentTurnService quota integration, Marketplace usage API and customer dashboard display are implemented in source. The remaining blocker is an explicit trusted tenant mapping plus a designated SaaS runtime composition root. Once that mapping/host is defined, wire the private binding and secret there; do not expose the token to browser code.
+
+
+## Phase 8 current snapshot — 28 December 2026
+
+The original eight owner checklist items remain in their original order. Current source-level classification:
+
+| # | Original item | Current status |
+|---|---|---|
+| 1 | Free trial | IMPLEMENTED IN SOURCE — verification pending |
+| 2 | Monthly/yearly subscription | PARTIAL — paid lifecycle/provider confirmation pending |
+| 3 | Plan limits and quotas | PARTIAL — document/team/agent limits, atomic message ledger API, runtime adapter, billing overview API and dashboard display exist in source; runtime host mapping/binding is not connected |
+| 4 | Payment gateway | BLOCKED — owner provider approval, merchant onboarding and secrets required |
+| 5 | Invoices and payment history | PARTIAL — history API/UI and schema exist; real invoice issuance/tax policy/provider settlement remain |
+| 6 | Subscription renewal | NOT COMPLETE — no paid recurring charge/mandate |
+| 7 | Failed payment handling | NOT COMPLETE — no provider-confirmed failure/retry/dunning/recovery |
+| 8 | Upgrade/downgrade controls | PARTIAL — request and scheduled downgrade source path exist; paid upgrade awaits verified payment |
+
+**Counts:** 0/8 verified end-to-end; 5/8 implemented or partially implemented in source; 2/8 not complete; 1/8 blocked on owner/payment-provider input. Do not interpret source implementation as production completion.
+
+**Latest implementation additions in this pass:** private Marketplace quota adapter; reserve/commit/release hooks in AgentTurnService; adapter unit-test source; monthly quota usage in billing overview; customer dashboard message quota panel; Marketplace README and Phase 8 progress documentation. A separate review confirmed that Clinic API has its own D1 tenant IDs and directly calls `runAgent`; there is no verified mapping to Marketplace customer tenants, so no guessed service binding was added.
+
+**Verification policy:** automated tests, typechecks, builds and migrations remain pending for the consolidated verification stage. No Cloudflare secret, D1 migration, provider credential, real payment, merge to `main`, or deployment was performed. The isolated feature branch remains the only branch modified.
