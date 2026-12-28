@@ -71,7 +71,7 @@ async function parseBody(request: Request): Promise<JsonRecord | null> {
 
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
-    if (!/^\\d+$/.test(declaredLength.trim()) || Number(declaredLength) > MAX_JSON_BODY_BYTES) return null;
+    if (!/^\d+$/.test(declaredLength.trim()) || Number(declaredLength) > MAX_JSON_BODY_BYTES) return null;
   }
   if (!request.body) return null;
 
@@ -123,7 +123,7 @@ async function handleInternalOpsIngest(request: Request, env: Env): Promise<Resp
   if (!secret || secret.length < 32) return fail("INGEST_NOT_CONFIGURED", "Operational event ingestion is not configured.", 503);
   const timestamp = request.headers.get("x-bishora-timestamp") || "";
   const signature = request.headers.get("x-bishora-signature") || "";
-  if (!/^\\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300 || !/^[a-f0-9]{64}$/.test(signature)) {
+  if (!/^\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300 || !/^[a-f0-9]{64}$/.test(signature)) {
     return fail("INGEST_AUTH_FAILED", "Operational event authentication failed.", 401);
   }
   const raw = await request.text();
