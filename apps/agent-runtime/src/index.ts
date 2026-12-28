@@ -14,7 +14,8 @@ export type AgentVertical =
   | "real_estate"
   | "restaurant"
   | "ecommerce"
-  | "local_services";
+  | "local_services"
+  | "custom_business";
 
 export type AgentRole =
   | "platform_operator"
