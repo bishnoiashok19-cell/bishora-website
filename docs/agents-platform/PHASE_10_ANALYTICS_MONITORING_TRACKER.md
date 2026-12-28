@@ -140,3 +140,59 @@ A single coordinated test session across Phases 1–12 is to be run later, as re
 ## 8. Change log
 
 - 2026-12-28: Initial Phase 10 tracker created after inspecting feature branch HEAD `988b8d318ef55a6e02af10851557b78b97265ef8`. Seven official checklist items recorded. Existing telemetry/storage foundations identified. No acceptance item marked verified. No tests/build/migrations/deployment performed.
+
+
+## 9. Source implementation update — 2026-12-28
+
+The following Phase 10 source changes were committed on `feat/bishora-agent-app` after the initial inventory. These are implementation increments, not final acceptance.
+
+### Files changed
+- `apps/marketplace-api/src/customer-workspace.ts`
+  - Expanded the authenticated `GET /api/customer/usage` report.
+  - Enforces a valid date range no longer than 366 days.
+  - Returns tenant-scoped totals, per-agent usage/cost, per-provider usage, and conversation status counts.
+  - Preserves the existing server-derived tenant principal and `usage:read` permission.
+  - Labels ledger costs as estimates and explicitly distinguishes them from provider invoices/customer charges.
+- `apps/marketplace-api/src/platform-admin.ts`
+  - Added `GET /api/platform/admin/analytics`, guarded by authenticated platform-admin identity and `overview:read`.
+  - Bounded date range (maximum 366 days).
+  - Returns usage by agent, usage/cost by tenant, conversation status totals, operational error counts by service/severity, and daily usage.
+  - Explicitly reports coverage limitations: marketplace data does not contain clinic D1 appointment funnel or agent runtime event tables; agent performance and resolution cannot be inferred from marketplace usage volume alone.
+- `apps/clinic-api/migrations/0014_phase10_analytics_events.sql`
+  - Adds privacy-safe appointment funnel events, tenant-scoped and indexed.
+  - Stores only event type, doctor/service IDs and timestamp; no patient details.
+- `apps/clinic-api/src/index.ts`
+  - Records slot-search and successful booking-confirmed events. Booking conversion is logged only after the appointment transaction succeeds.
+- `apps/clinic-api/src/phase10-analytics.ts`
+  - Adds clinic-D1 analytics aggregation for agent run completion/failure and duration, handoff status, conversation counts, appointment funnel events, model usage, estimated cost by tenant/agent, and runtime failure codes.
+  - Restricts analytics to clinic-admin principal with `audit:read`, and bounds the reporting period.
+- `apps/clinic-api/src/clinic-management.ts`
+  - Exposes the authenticated `GET /api/clinic/analytics` endpoint to active clinic admins only.
+
+### Current honest status of the seven official checklist items
+1. **Agent performance — Partial implementation.** Runtime run counts, completion/failure rates and average duration are available from clinic D1 analytics. p95 latency is not computed; tool-level metrics and dashboard are not complete.
+2. **Conversations and resolutions — Partial implementation.** Conversation counts and handoff status breakdown are reported. A trustworthy AI-resolution/satisfaction outcome taxonomy is not yet present.
+3. **Appointment conversion — Partial implementation.** Slot-search and confirmed-booking events are now captured. Ratio is coarse and can count repeat searches; unique visitor/session deduplication and a reviewed funnel definition remain.
+4. **Model/API usage — Partial implementation.** Clinic runtime usage is grouped by provider/model/agent; marketplace customer ledger reports are grouped separately. Cross-database reconciliation and failed provider-call/latency coverage remain.
+5. **Customer usage reports — Partial implementation.** Authenticated tenant usage endpoint now returns totals, agent/provider breakdown and conversation statuses. A customer-facing report dashboard/export is not yet implemented.
+6. **Platform error monitoring — Partial implementation.** Platform admin analytics groups recorded operational events; clinic analytics groups recorded agent runtime failures. Unified cross-worker telemetry, alert delivery, filters and dashboard remain.
+7. **Cost per tenant and agent — Partial implementation.** Both data domains expose recorded estimates by tenant/agent. Provider invoice reconciliation, currency harmonization and unified cost accounting remain.
+
+### Not done / explicitly deferred
+- No frontend analytics dashboards or charts have been built.
+- No unique visitor/session instrumentation for appointment funnel.
+- No provider invoice reconciliation or claim of actual billed cost.
+- No unified cross-database analytics warehouse/ingestion.
+- No operational alert destination has been configured.
+- No tests, typecheck, build, local/remote migration, E2E test, live API call or deployment has been run.
+- Migration `0014_phase10_analytics_events.sql` is committed as source only; it has NOT been applied to any database.
+
+### Commit trail
+- `91e317039085949f064b443288781a45a5edff93` — tenant usage and conversation reports
+- `14f886eefffa4cffa14cd0fdaada47059f392642` — platform analytics and monitoring endpoint
+- `e11aa6fa72c1fda61f3825d8d841d1a6a69a1fa1` — appointment funnel telemetry migration
+- `f596fb5edc8b506922c43f4501e8a57de6ca9c33` — appointment funnel instrumentation
+- `4006800005ad062d3fafb176ac5c772d9fbb43cc` — clinic analytics aggregation service
+- `98721298546717a84cc58b086be9c9a9db0dfc8c` — authenticated clinic analytics endpoint
+
+**Phase 10 remains IN PROGRESS.** Source work is materially advanced, but none of the seven checklist items is marked complete until UI, deployment-independent tests and consolidated verification establish acceptance.
