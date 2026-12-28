@@ -36,19 +36,17 @@ jobs:
           npm run typecheck
           npm run build
 
-      - name: Install agent runtime dependencies
+      - name: Install agent runtime test tooling
         if: always()
-        working-directory: apps/agent-runtime
-        run: npm install --package-lock=false --no-audit --no-fund
+        run: npm install --no-save --no-audit --no-fund typescript@5.9.3 vitest@4.1.12
 
       - name: Typecheck and test agent runtime independently
         if: always()
-        working-directory: apps/agent-runtime
         run: |
           TYPECHECK_STATUS=0
-          npm run typecheck || TYPECHECK_STATUS=$?
+          npx tsc --noEmit -p apps/agent-runtime/tsconfig.json || TYPECHECK_STATUS=$?
           TEST_STATUS=0
-          npm test || TEST_STATUS=$?
+          npx vitest run --root apps/agent-runtime || TEST_STATUS=$?
           if [ "$TYPECHECK_STATUS" -ne 0 ]; then exit "$TYPECHECK_STATUS"; fi
           exit "$TEST_STATUS"
 
