@@ -39,9 +39,9 @@ export default function AgentDetail() {
   }
 
   useSeo({
-    title: agent ? \`\${agent.name} | BISHORA Agents\` : 'Agent not found | BISHORA',
+    title: agent ? `${agent.name} | BISHORA Agents` : 'Agent not found | BISHORA',
     description: agent?.summary ?? 'Explore BISHORA custom AI agents.',
-    path: agent ? \`/agents/\${agent.slug}\` : '/agents',
+    path: agent ? `/agents/${agent.slug}` : '/agents',
     noindex: !agent,
   });
 
