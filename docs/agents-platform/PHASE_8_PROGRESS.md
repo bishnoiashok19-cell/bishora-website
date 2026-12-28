@@ -76,7 +76,7 @@ The seven-item view below is the current progress summary. "Partial" means sourc
 | # | Owner task | Status | What is present / what remains |
 |---|---|---|---|
 | 1 | Monthly/yearly subscription lifecycle | PARTIAL | Plan records carry monthly/yearly intervals; Free trial, cancellation-at-period-end and plan-change requests exist. Paid checkout, proration, provider-confirmed period transitions and a complete paid lifecycle remain. |
-| 2 | Monthly messages quota enforcement | NOT COMPLETE | Knowledge-document, team-member and agent-assignment limits have source-level checks. Monthly message quota is not enforceable yet because agent-runtime usage ingestion is not connected to the marketplace billing ledger; atomic reservation must be added at the real runtime entry point. |
+| 2 | Monthly messages quota enforcement | PARTIAL | Knowledge-document, team-member and agent-assignment limits plus an atomic monthly-message reservation/settlement API and D1 ledger now exist in source. Agent Runtime is not yet connected to the Marketplace API, and the integration is unverified. |
 | 3 | Payment Gateway integration | BLOCKED — OWNER INPUT | Checkout intentionally fails closed. A provider choice, merchant onboarding/KYC, credentials and webhook secret are required. No real charge is attempted. |
 | 4 | Invoice generation and history | PARTIAL | Invoice/payment tables and tenant-scoped history API/UI exist. Actual invoice issuance, invoice numbering policy, tax/GST rules, PDF/email delivery, refunds and credit notes remain. |
 | 5 | Automatic renewal | NOT COMPLETE | No recurring payment mandate or renewal scheduler is connected. The new hourly lifecycle job does not charge or renew subscriptions. |
@@ -135,8 +135,8 @@ The seven-item view below is the current progress summary. "Partial" means sourc
 
 For the seven items in the owner's latest Phase 8 progress screenshot:
 - Fully verified end-to-end: **0 of 7**.
-- Partially implemented in source: **4 of 7** (subscription lifecycle, plan limits/quotas, invoice/history foundation, upgrade/downgrade controls).
-- Not complete / externally blocked: **3 of 7** (payment gateway, automatic paid renewal, failed-payment recovery).
+- Partially implemented in source: **5 of 7** (subscription lifecycle, plan limits/quotas, invoice/history foundation, and upgrade/downgrade controls).
+- Not complete / externally blocked: **2 of 7** (automatic paid renewal and failed-payment recovery); payment gateway is separately blocked on owner approval and provider onboarding.
 - The source-only hardening above improves trial uniqueness and billing-period date coverage; it does not change those completion counts.
 
 
