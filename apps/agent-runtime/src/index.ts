@@ -258,6 +258,7 @@ export interface AgentRuntimeDependencies {
   readonly priorMessages?: readonly ModelMessage[];
   /** Host callback must verify a user-approved confirmation bound to this session and tool. */
   readonly confirmExternalAction?: (toolId: string, session: AgentSession) => boolean;
+  readonly onToolEvent?: (event: { toolId: string; outcome: "completed" | "failed"; durationMs: number; errorCode?: string }) => Promise<void>;
 }
 
 export async function runAgent(
@@ -332,15 +333,25 @@ export async function runAgent(
       }
       messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls });
       for (const call of response.toolCalls) {
-        const result = await dependencies.tools.execute(
-          session, agent, call.name, call.arguments,
-          { timeoutMs: dependencies.config.toolTimeoutMs, featureFlags: dependencies.config.featureFlags, confirmExternalAction: dependencies.confirmExternalAction?.(call.name, session) === true },
-        );
-        messages.push({
-          role: "tool", toolCallId: call.id, name: call.name,
-          content: JSON.stringify(result).slice(0, 8_000),
-        });
-        toolExecutions += 1;
+        const toolStartedAt = Date.now();
+        try {
+          const result = await dependencies.tools.execute(
+            session, agent, call.name, call.arguments,
+            { timeoutMs: dependencies.config.toolTimeoutMs, featureFlags: dependencies.config.featureFlags, confirmExternalAction: dependencies.confirmExternalAction?.(call.name, session) === true },
+          );
+          await dependencies.onToolEvent?.({ toolId: call.name, outcome: "completed", durationMs: Math.max(0, Date.now() - toolStartedAt) });
+          messages.push({
+            role: "tool", toolCallId: call.id, name: call.name,
+            content: JSON.stringify(result).slice(0, 8_000),
+          });
+          toolExecutions += 1;
+        } catch (toolError) {
+          await dependencies.onToolEvent?.({
+            toolId: call.name, outcome: "failed", durationMs: Math.max(0, Date.now() - toolStartedAt),
+            errorCode: toolError instanceof AgentRuntimeError ? toolError.code : "TOOL_ERROR",
+          });
+          throw toolError;
+        }
       }
       toolRounds += 1;
     }
