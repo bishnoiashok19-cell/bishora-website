@@ -45,6 +45,12 @@ declare global {
 /** True when a valid Measurement ID is configured. */
 export const analyticsEnabled = isMeasurementIdValid;
 
+/** Analytics runs only after an explicit first-party consent choice. */
+export function hasAnalyticsConsent(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.cookie.split(';').some((part) => part.trim() === 'bishora_analytics_consent=granted');
+}
+
 /** Script element id — also guards against a second initialisation. */
 const SCRIPT_ID = 'bishora-ga4';
 
@@ -109,7 +115,7 @@ function currentPath(): string {
 
 /** Installs the gtag queue and loader exactly once, and enables click tracking. */
 export function initAnalytics(): void {
-  if (!analyticsEnabled || initialised) return;
+  if (!analyticsEnabled || !hasAnalyticsConsent() || initialised) return;
   if (document.getElementById(SCRIPT_ID)) return;
 
   initialised = true;
