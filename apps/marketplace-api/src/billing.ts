@@ -34,8 +34,15 @@ function plan(row:PlanRow){let entitlements:Record<string,unknown>={};try{entitl
 function addPeriod(date:Date,interval:string){const d=new Date(date);if(interval==="yearly")d.setUTCFullYear(d.getUTCFullYear()+1);else d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString()}
 export function nextBillingPeriod(start:Date,interval:string):string{
  const next=new Date(start);
- if(interval==="yearly")next.setUTCFullYear(next.getUTCFullYear()+1);
- else next.setUTCMonth(next.getUTCMonth()+1);
+ const originalDay=next.getUTCDate();
+ const monthOffset=interval==="yearly"?0:1;
+ const targetMonth=next.getUTCMonth()+monthOffset;
+ const targetYear=next.getUTCFullYear()+(interval==="yearly"?1:0)+Math.floor(targetMonth/12);
+ const normalizedMonth=((targetMonth%12)+12)%12;
+ next.setUTCDate(1);
+ next.setUTCFullYear(targetYear,normalizedMonth,1);
+ const lastDay=new Date(Date.UTC(targetYear,normalizedMonth+1,0)).getUTCDate();
+ next.setUTCDate(Math.min(originalDay,lastDay));
  return next.toISOString();
 }
 
