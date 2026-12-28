@@ -23,7 +23,7 @@ export default function Privacy() {
           <p>Your analytics choice is stored in a first-party cookie named <code>bishora_analytics_consent</code> for up to one year. You may clear this cookie in your browser settings to be asked again. Selecting the essential-only option prevents optional GA4 loading on subsequent visits. Appointment visitor consent can be withdrawn by changing the clinic consent signal to denied; the API then removes analytics rows linked to the current pseudonymous visitor session on the next slot-search request.</p>
           <h2>6. Contact and policy review</h2>
           <p>This notice describes the current technical controls and is not a substitute for a jurisdiction-specific legal review. Before production analytics is enabled, the site owner should add verified business contact details, data-controller details, applicable retention periods, processor disclosures and a reviewed rights/complaints process.</p>
-          <p className="mt-8"><Link to="/" className="font-semibold text-brand-700 underline">Back to home</Link></p>
+          <div className="mt-8 flex flex-wrap items-center gap-4"><button type="button" onClick={() => window.dispatchEvent(new Event('bishora:open-cookie-settings'))} className="rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white">Cookie preferences बदलें</button><Link to="/" className="font-semibold text-brand-700 underline">Back to home</Link></div>
         </article>
       </Container>
     </main>
