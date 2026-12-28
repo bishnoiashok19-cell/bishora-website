@@ -121,8 +121,9 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - Added a public export from the runtime entry point.
 - Extended the audit metadata allowlist to retain only safe vertical handoff metadata (`vertical`, `requestId`, `requestStatus`).
 - Added `apps/agent-runtime/test/phase11-vertical-workflows.test.ts` covering all six vertical request categories, tenant mismatch rejection, unknown field rejection, cross-tenant knowledge filtering, disabled-agent rejection, the six canonical agent registrations and retry-safe handoff replay.
-- The Agent Runtime Typecheck and Automated Tests passed in GitHub Actions run `52321513520`; the Website Typecheck/Build and Marketplace API typecheck/tests also passed in that run.
-- The Clinic API test suite exposed a test-environment rate-limit fixture issue. A server-controlled test-only bypass and corrected CORS expectations have now been committed; a new full CI run is verifying those changes and the retry-safe handoff tests.
+- Full GitHub Actions run `52324110666` passed: Website Typecheck/Build, Agent Runtime Typecheck/Automated Tests, Marketplace API billing Typecheck/Tests and Clinic API Typecheck/Tests.
+- Clinic API test fixtures now apply every migration in filename order and reset tenant-scoped tables in foreign-key-safe order. Added migration `0016_phase11_knowledge_document_tenant_key.sql` to enforce the composite parent key required by the clinic knowledge-chunk foreign key; this migration is committed but has not been applied to any database.
+- Fixed Clinic knowledge search tokenization to use Unicode letter/number properties.
 
 ### Not completed / release blockers
 
@@ -135,7 +136,7 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - E-commerce verified customer/order lookup and store order/return provider connections remain pending.
 - Local Business service catalogue, staff availability and booking calendar connections remain pending.
 - Provider credentials, per-tenant connection ownership/scopes/rotation, runtime enable enforcement, staff dashboard assignment/notifications and end-to-end verification remain pending.
-- Agent Runtime tests have passed in CI. Full repository verification is still pending because the Clinic API suite required a test-harness correction. No migration was applied, no production database was touched, and no deployment was made.
+- Agent Runtime tests and the full repository CI suite have passed. The six workflows remain source-level foundations until runtime route wiring and concrete tenant-owned adapters are implemented. Migration 0016 is source-only and has not been applied; no production database was touched and no deployment was made.
 
 ### Current truthful status
 
