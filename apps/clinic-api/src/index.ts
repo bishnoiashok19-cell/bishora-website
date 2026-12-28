@@ -326,7 +326,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     let response: Response;
     try {
-      const rateLimitResponse = await enforceClinicApiRateLimit(request, env.DB);
+      const rateLimitResponse = await enforceClinicApiRateLimit(request, env.DB, env.APP_ENV === "test");
       response = rateLimitResponse ?? await handle(request, env);
     } catch (cause) {
       // Do not log raw exception messages: provider/DB errors can contain
