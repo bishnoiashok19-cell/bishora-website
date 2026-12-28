@@ -33,7 +33,7 @@ async function verifiedClaims(request: Request, env: PlatformEnv): Promise<Claim
     const key = jwks.keys.find((item) => (item as JsonWebKey & { kid?: string }).kid === header.kid);
     if (!key) return null;
     const publicKey = await crypto.subtle.importKey("jwk", key, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, decode64(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, new Uint8Array(decode64(parts[2])).buffer as ArrayBuffer, new TextEncoder().encode(parts[0] + "." + parts[1]));
     return valid ? claims : null;
   } catch { return null; }
 }
