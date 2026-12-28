@@ -122,3 +122,19 @@ The seven-item view below is the current progress summary. "Partial" means sourc
 - Work only on `feat/bishora-agent-app`; never edit/commit/merge/deploy from `main`.
 - Do not expose provider secrets in browser code. Do not store card numbers or CVVs.
 - No production payment activation or paid service purchase without Ashok's explicit approval.
+
+
+## Additional Phase 8 hardening — trial concurrency and period tests
+
+- Added migration `0006_trial_uniqueness.sql` with a partial unique index enforcing one trial-bearing subscription per tenant at the database boundary. This protects the single-use trial rule when two trial-start requests race.
+- Updated the trial-start API to translate a concurrent duplicate-trial insert into the existing `TRIAL_ALREADY_USED` response instead of returning an unhandled database error.
+- Added unit tests for monthly/yearly period boundaries, including January 31 to February, leap-day yearly rollover, and UTC year-boundary stability.
+- These are source changes only. The new migration has not been applied, and the tests/typecheck/build have not been run. Do not mark this work production-verified until the consolidated verification phase.
+
+## Current owner-facing count
+
+For the seven items in the owner's latest Phase 8 progress screenshot:
+- Fully verified end-to-end: **0 of 7**.
+- Partially implemented in source: **4 of 7** (subscription lifecycle, plan limits/quotas, invoice/history foundation, upgrade/downgrade controls).
+- Not complete / externally blocked: **3 of 7** (payment gateway, automatic paid renewal, failed-payment recovery).
+- The source-only hardening above improves trial uniqueness and billing-period date coverage; it does not change those completion counts.
