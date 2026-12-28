@@ -1,4 +1,4 @@
-interface BillingEnv { DB: D1Database; FIREBASE_PROJECT_ID?: string }
+interface BillingEnv { DB: D1Database; FIREBASE_PROJECT_ID?: string; BILLING_INTERNAL_TOKEN?: string }
 type BillingClaims = { aud:string; iss:string; sub:string; email:string; email_verified?:boolean; exp:number; iat:number; auth_time:number };
 type BillingPrincipal = { userId:string; tenantId:string; role:string };
 type PlanRow = { id:string; name:string; currency:string; amount_minor:number; billing_interval:string; entitlements_json:string; active:number };
@@ -31,7 +31,6 @@ async function principal(req:Request,env:BillingEnv):Promise<BillingPrincipal|nu
 const canManage=(p:BillingPrincipal)=>["business_owner","workspace_admin"].includes(p.role);
 async function audit(env:BillingEnv,p:BillingPrincipal,action:string,resource:string){await env.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId("aud"),p.tenantId,p.userId,action,"billing",resource).run()}
 function plan(row:PlanRow){let entitlements:Record<string,unknown>={};try{entitlements=JSON.parse(row.entitlements_json)}catch{}return{id:row.id,name:row.name,currency:row.currency,amountMinor:row.amount_minor,billingInterval:row.billing_interval,entitlements}}
-function addPeriod(date:Date,interval:string){const d=new Date(date);if(interval==="yearly")d.setUTCFullYear(d.getUTCFullYear()+1);else d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString()}
 export function nextBillingPeriod(start:Date,interval:string):string{
  const next=new Date(start);
  const originalDay=next.getUTCDate();
@@ -62,14 +61,16 @@ export async function processBillingLifecycle(env:BillingEnv,now=new Date()):Pro
  const trials=await env.DB.prepare("UPDATE platform_subscriptions SET status='expired',updated_at=? WHERE status='trialing' AND trial_ends_at IS NOT NULL AND trial_ends_at<=? AND cancel_at_period_end=0")
   .bind(stamp,stamp).run();
 
- const due=await env.DB.prepare("SELECT s.id AS subscriptionId,s.next_plan_id AS nextPlanId,p.billing_interval AS billingInterval FROM platform_subscriptions s JOIN platform_plans p ON p.id=s.next_plan_id WHERE s.next_plan_id IS NOT NULL AND s.status IN ('trialing','active','past_due') AND s.cancel_at_period_end=0 AND COALESCE(s.current_period_end,s.ends_at)<=? AND EXISTS (SELECT 1 FROM billing_plan_change_requests r WHERE r.subscription_id=s.id AND r.to_plan_id=s.next_plan_id AND r.change_type='downgrade' AND r.status IN ('requested','scheduled') AND r.effective_at<=?)")
-  .bind(stamp,stamp).all<{subscriptionId:string;nextPlanId:string;billingInterval:string}>();
+ const due=await env.DB.prepare("SELECT s.id AS subscriptionId,s.next_plan_id AS nextPlanId,s.current_period_end AS periodEnd,p.billing_interval AS billingInterval FROM platform_subscriptions s JOIN platform_plans p ON p.id=s.next_plan_id WHERE s.next_plan_id IS NOT NULL AND s.status IN ('trialing','active','past_due') AND s.cancel_at_period_end=0 AND COALESCE(s.current_period_end,s.ends_at)<=? AND EXISTS (SELECT 1 FROM billing_plan_change_requests r WHERE r.subscription_id=s.id AND r.to_plan_id=s.next_plan_id AND r.change_type='downgrade' AND r.status IN ('requested','scheduled') AND r.effective_at<=?)")
+  .bind(stamp,stamp).all<{subscriptionId:string;nextPlanId:string;periodEnd:string|null;billingInterval:string}>();
  let applied=0;
  for(const item of due.results){
-  const periodEnd=nextBillingPeriod(now,item.billingInterval);
+  const previousPeriodEnd=item.periodEnd&&Number.isFinite(Date.parse(item.periodEnd))?new Date(item.periodEnd):now;
+  const periodEnd=nextBillingPeriod(previousPeriodEnd,item.billingInterval);
+  const periodStart=previousPeriodEnd.toISOString();
   const results=await env.DB.batch([
    env.DB.prepare("UPDATE platform_subscriptions SET plan_id=?,next_plan_id=NULL,current_period_start=?,current_period_end=?,ends_at=?,updated_at=? WHERE id=? AND next_plan_id=? AND cancel_at_period_end=0 AND status IN ('trialing','active','past_due') AND COALESCE(current_period_end,ends_at)<=?")
-    .bind(item.nextPlanId,stamp,periodEnd,periodEnd,stamp,item.subscriptionId,item.nextPlanId,stamp),
+    .bind(item.nextPlanId,periodStart,periodEnd,periodEnd,stamp,item.subscriptionId,item.nextPlanId,stamp),
    env.DB.prepare("UPDATE billing_plan_change_requests SET status='applied' WHERE subscription_id=? AND to_plan_id=? AND change_type='downgrade' AND status IN ('requested','scheduled') AND effective_at<=? AND EXISTS (SELECT 1 FROM platform_subscriptions s WHERE s.id=? AND s.plan_id=? AND s.next_plan_id IS NULL)")
     .bind(item.subscriptionId,item.nextPlanId,stamp,item.subscriptionId,item.nextPlanId),
   ]);
