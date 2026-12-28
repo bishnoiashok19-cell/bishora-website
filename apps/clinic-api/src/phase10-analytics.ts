@@ -35,7 +35,7 @@ export async function getClinicPhase10Analytics(
   if (principal.role !== "clinic_admin") throw new Error("ANALYTICS_ADMIN_REQUIRED");
   validatePeriod(period);
   const tenantId = principal.tenantId;
-  const [performance, usage, handoffs, conversations, appointmentFunnel, errors, toolPerformance] = await Promise.all([
+  const [performance, usage, handoffs, conversations, appointmentFunnel, uniqueVisitors, errors, toolPerformance] = await Promise.all([
     db.prepare(
       `WITH run_rows AS (
          SELECT agent_id,duration_ms,
@@ -75,6 +75,9 @@ export async function getClinicPhase10Analytics(
     db.prepare(
       "SELECT event_type AS eventType,COUNT(*) AS total FROM clinic_analytics_events WHERE tenant_id=? AND occurred_at>=? AND occurred_at<? GROUP BY event_type",
     ).bind(tenantId, period.start, period.end).all<AppointmentFunnelRow>(),
+    db.prepare(
+      "SELECT COUNT(DISTINCT visitor_session_hash) AS total FROM clinic_analytics_events WHERE tenant_id=? AND event_type='appointment_slot_search' AND visitor_session_hash IS NOT NULL AND occurred_at>=? AND occurred_at<?",
+    ).bind(tenantId, period.start, period.end).first<CountRow>(),
     db.prepare(
       "SELECT error_code AS errorCode,COUNT(*) AS total,MAX(occurred_at) AS lastSeen FROM agent_events WHERE tenant_id=? AND event_type='run.failed' AND occurred_at>=? AND occurred_at<? GROUP BY error_code ORDER BY total DESC LIMIT 100",
     ).bind(tenantId, period.start, period.end).all<{ errorCode: string | null; total: number; lastSeen: string }>(),
@@ -118,9 +121,10 @@ export async function getClinicPhase10Analytics(
     },
     appointmentConversion: {
       slotSearches,
+      uniqueVisitors: uniqueVisitors?.total ?? 0,
       confirmedBookings,
       bookingPerSearchRatio: slotSearches ? confirmedBookings / slotSearches : null,
-      note: "This is a coarse event ratio, not unique visitor conversion; repeated searches can increase the denominator.",
+      note: "Unique visitors are short-lived pseudonymous first-party sessions; repeat searches within a 30-minute session count once.",
     },
     modelApiUsage: usage.results,
     customerUsage: {
@@ -136,7 +140,7 @@ export async function getClinicPhase10Analytics(
     coverage: {
       source: "clinic_api_d1",
       p95Latency: "not_computed",
-      uniqueAppointmentVisitors: "not_captured",
+      uniqueAppointmentVisitors: "short_lived_pseudonymous_session_hash",
       providerInvoiceReconciliation: "not_available",
       crossDatabaseMarketplaceOperationalEvents: "not_joined",
     },
