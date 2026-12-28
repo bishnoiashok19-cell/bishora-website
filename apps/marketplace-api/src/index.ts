@@ -15,6 +15,7 @@ interface Env {
 }
 type JsonRecord = Record<string, unknown>;
 const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
+const ENQUIRY_AGENT_SLUGS = new Set([...DEMO_AGENTS, "local-business-agent", "custom-business-agent-builder"]);
 const DEMO_INTENTS: Record<string, Record<string, string>> = {
   "clinic-ai-agent": {
     hours: "Sample: Clinic hours would be answered from the clinic-approved knowledge base. This sandbox does not look up a real clinic.",
@@ -239,7 +240,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     }
     if (phone && !/^\+?[0-9 ()-]{7,20}$/.test(phone)) return fail("INVALID_PHONE", "Enter a valid contact number or leave it blank.", 400);
     if (!["under-10k", "10k-25k", "25k-50k", "50k-1l", "1l-plus", "discuss"].includes(budgetBand)) return fail("INVALID_BUDGET", "Choose a valid budget range.", 400);
-    if (agentSlug && !DEMO_AGENTS.has(agentSlug)) return fail("INVALID_AGENT", "Choose a valid agent category.", 400);
+    if (agentSlug && !ENQUIRY_AGENT_SLUGS.has(agentSlug)) return fail("INVALID_AGENT", "Choose a valid agent category.", 400);
     const enquiryId = id("enq");
     await env.DB.prepare("INSERT INTO agent_enquiries (id, name, business_name, email, phone, agent_slug, budget_band, requirements, consent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(enquiryId, name, businessName || null, email, phone || null, agentSlug || null, budgetBand, requirements, new Date().toISOString()).run();
