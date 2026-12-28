@@ -37,7 +37,7 @@ async function body(req:Request):Promise<Record<string,unknown>|null>{
  const contentType=(req.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
  if(contentType!=="application/json"&&!contentType.endsWith("+json"))return null;
  const declared=req.headers.get("content-length");
- if(declared!==null&&(!/^\\d+$/.test(declared.trim())||Number(declared)>MAX_CLINIC_JSON_BODY_BYTES))return null;
+ if(declared!==null&&(!/^\d+$/.test(declared.trim())||Number(declared)>MAX_CLINIC_JSON_BODY_BYTES))return null;
  if(!req.body)return null;
  const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;
  try{
