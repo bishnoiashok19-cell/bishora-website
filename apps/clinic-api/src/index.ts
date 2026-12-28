@@ -49,6 +49,46 @@ const id = (prefix: string) => `${prefix}_${crypto.randomUUID().replace(/-/g, ""
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const MAX_PUBLIC_BOOKING_BODY_BYTES = 16 * 1024;
+
+async function readJsonObject(request: Request): Promise<JsonRecord | null> {
+  const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json" && !contentType.endsWith("+json")) return null;
+  const declared = request.headers.get("content-length");
+  if (declared !== null && (!/^\\d+$/.test(declared.trim()) || Number(declared) > MAX_PUBLIC_BOOKING_BODY_BYTES)) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_PUBLIC_BOOKING_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return null;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function isValidPhone(phone: string): boolean {
   if (!/^\+?[0-9(][0-9 ()-]*[0-9]$/.test(phone)) return false;
   const digitCount = phone.replace(/\D/g, "").length;
@@ -148,14 +188,9 @@ async function handle(request: Request, env: Env): Promise<Response> {
 
   if (resource === "appointments" && request.method === "POST") {
     if (tenant.booking_enabled !== 1) return error("BOOKING_DISABLED", "Online appointment booking is not enabled for this clinic.", 403);
-    let rawBody: unknown;
-    try {
-      rawBody = await request.json();
-    } catch {
-      return error("Request body must be valid JSON.", 400, "INVALID_JSON");
-    }
-    if (!isRecord(rawBody)) {
-      return error("Request body must be a JSON object.", 400, "VALIDATION_ERROR");
+    const rawBody = await readJsonObject(request);
+    if (!rawBody) {
+      return error("Request body must be a valid JSON object within the allowed size.", 400, "INVALID_JSON_OR_BODY");
     }
 
     const slotId = typeof rawBody.slotId === "string" ? rawBody.slotId.trim() : "";
