@@ -107,7 +107,13 @@ export async function handleBilling(req:Request,env:BillingEnv):Promise<Response
   let days=0;try{const e=JSON.parse(selected.entitlements_json) as Record<string,unknown>;if(Number.isInteger(e.trialDays))days=Math.min(Math.max(Number(e.trialDays),1),30)}catch{}
   if(days<1)return error("TRIAL_NOT_AVAILABLE","This plan does not include a configured trial.",409);
   const now=new Date(),start=now.toISOString(),end=new Date(now.getTime()+days*86400000).toISOString(),sid=makeId("sub");
-  await env.DB.prepare("INSERT INTO platform_subscriptions(id,tenant_id,plan_id,status,starts_at,ends_at,trial_ends_at,current_period_start,current_period_end,provider,created_by,updated_by) VALUES(?,?,?,'trialing',?,?,?,?,?,'none',?,?)").bind(sid,p.tenantId,selected.id,start,end,end,start,end,p.userId,p.userId).run();
+  try {
+   await env.DB.prepare("INSERT INTO platform_subscriptions(id,tenant_id,plan_id,status,starts_at,ends_at,trial_ends_at,current_period_start,current_period_end,provider,created_by,updated_by) VALUES(?,?,?,'trialing',?,?,?,?,?,'none',?,?)").bind(sid,p.tenantId,selected.id,start,end,end,start,end,p.userId,p.userId).run();
+  } catch (cause) {
+   const concurrentTrial=await env.DB.prepare("SELECT id FROM platform_subscriptions WHERE tenant_id=? AND trial_ends_at IS NOT NULL LIMIT 1").bind(p.tenantId).first();
+   if(concurrentTrial)return error("TRIAL_ALREADY_USED","A trial has already been used by this workspace.",409);
+   throw cause;
+  }
   await audit(env,p,"billing.trial.started",sid);return json({started:true,subscriptionId:sid,status:"trialing",trialEndsAt:end,plan:plan(selected)},201);
  }
  if(path==="/api/customer/billing/checkout"&&req.method==="POST"){
