@@ -183,18 +183,32 @@ async function handle(request: Request, env: Env): Promise<Response> {
          AND s.status = 'open' AND julianday(s.starts_at) > julianday('now')
        ORDER BY s.starts_at LIMIT 100`,
     ).bind(tenant.id, doctorId, serviceId).all();
-    // A short-lived random first-party session counts unique visitors without IP/device fingerprinting.
+    // Analytics is opt-in: no visitor cookie or analytics row is created without an explicit consent cookie.
+    const cookies=request.headers.get("Cookie")||"";
+    const consent=cookies.split(";").map((part)=>part.trim()).find((part)=>part.startsWith("bishora_analytics_consent="))?.slice("bishora_analytics_consent=".length);
     const cookieName="__Host-bishora-visitor";
-    const existingCookie=request.headers.get("Cookie")?.split(";").map((part)=>part.trim()).find((part)=>part.startsWith(cookieName+"="))?.slice(cookieName.length+1);
-    const visitorId=existingCookie&&/^[a-f0-9]{32}$/.test(existingCookie)?existingCookie:crypto.randomUUID().replace(/-/g,"");
-    const visitorDigest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(visitorId));
-    const visitorHash=[...new Uint8Array(visitorDigest)].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
-    await env.DB.prepare(
-      "INSERT INTO clinic_analytics_events(id,tenant_id,event_type,doctor_id,service_id,visitor_session_hash) VALUES(?,?,'appointment_slot_search',?,?,?)",
-    ).bind(id("cae"), tenant.id, doctorId, serviceId, visitorHash).run();
-    const response=json({ slots: result.results });
-    response.headers.append("set-cookie",cookieName+"="+visitorId+"; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=Lax");
-    return response;
+    const existingCookie=cookies.split(";").map((part)=>part.trim()).find((part)=>part.startsWith(cookieName+"="))?.slice(cookieName.length+1);
+    const validExisting=existingCookie&&/^[a-f0-9]{32}$/.test(existingCookie)?existingCookie:null;
+    if(consent==="granted"){
+      const visitorId=validExisting||crypto.randomUUID().replace(/-/g,"");
+      const visitorDigest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(visitorId));
+      const visitorHash=[...new Uint8Array(visitorDigest)].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
+      await env.DB.prepare(
+        "INSERT INTO clinic_analytics_events(id,tenant_id,event_type,doctor_id,service_id,visitor_session_hash) VALUES(?,?,'appointment_slot_search',?,?,?)",
+      ).bind(id("cae"), tenant.id, doctorId, serviceId, visitorHash).run();
+      const response=json({ slots: result.results });
+      response.headers.append("set-cookie",cookieName+"="+visitorId+"; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=Lax");
+      return response;
+    }
+    if(consent==="denied"&&validExisting){
+      const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(validExisting));
+      const hash=[...new Uint8Array(digest)].map((byte)=>byte.toString(16).padStart(2,"0")).join("");
+      await env.DB.prepare("DELETE FROM clinic_analytics_events WHERE tenant_id=? AND visitor_session_hash=?").bind(tenant.id,hash).run();
+      const response=json({ slots: result.results });
+      response.headers.append("set-cookie",cookieName+"=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax");
+      return response;
+    }
+    return json({ slots: result.results });
   }
 
   if (resource === "appointments" && request.method === "POST") {
