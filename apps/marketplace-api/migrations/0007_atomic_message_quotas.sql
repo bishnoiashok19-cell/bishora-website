@@ -19,8 +19,7 @@ CREATE TABLE IF NOT EXISTS billing_message_reservations (
   status TEXT NOT NULL CHECK(status IN ('pending','reserved','committed','released','denied')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  UNIQUE(tenant_id, request_key),
-  FOREIGN KEY(tenant_id, period_start) REFERENCES billing_message_usage(tenant_id, period_start) ON DELETE CASCADE
+  UNIQUE(tenant_id, request_key)
 );
 CREATE INDEX IF NOT EXISTS idx_billing_message_reservations_tenant
 ON billing_message_reservations(tenant_id, period_start, status);
