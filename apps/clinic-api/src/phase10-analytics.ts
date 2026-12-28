@@ -37,14 +37,26 @@ export async function getClinicPhase10Analytics(
   const tenantId = principal.tenantId;
   const [performance, usage, handoffs, conversations, appointmentFunnel, errors, toolPerformance] = await Promise.all([
     db.prepare(
-      `SELECT agent_id AS agentId,
-        COUNT(*) AS runs,
-        SUM(CASE WHEN event_type='run.completed' THEN 1 ELSE 0 END) AS completed,
-        SUM(CASE WHEN event_type='run.failed' THEN 1 ELSE 0 END) AS failed,
-        AVG(CASE WHEN event_type IN ('run.completed','run.failed') THEN duration_ms END) AS averageDurationMs
-       FROM agent_events
-       WHERE tenant_id=? AND occurred_at>=? AND occurred_at<? AND event_type IN ('run.completed','run.failed')
-       GROUP BY agent_id ORDER BY runs DESC LIMIT 100`,
+      `WITH run_rows AS (
+         SELECT agent_id,duration_ms,
+           ROW_NUMBER() OVER (PARTITION BY agent_id ORDER BY duration_ms) AS row_num,
+           COUNT(*) OVER (PARTITION BY agent_id) AS sample_count
+         FROM agent_events
+         WHERE tenant_id=? AND occurred_at>=? AND occurred_at<?
+           AND event_type IN ('run.completed','run.failed') AND duration_ms IS NOT NULL
+       ), p95 AS (
+         SELECT agent_id,MAX(CASE WHEN row_num=CAST((sample_count*95+99)/100 AS INTEGER) THEN duration_ms END) AS p95DurationMs
+         FROM run_rows GROUP BY agent_id
+       )
+       SELECT e.agent_id AS agentId,COUNT(*) AS runs,
+         SUM(CASE WHEN e.event_type='run.completed' THEN 1 ELSE 0 END) AS completed,
+         SUM(CASE WHEN e.event_type='run.failed' THEN 1 ELSE 0 END) AS failed,
+         AVG(e.duration_ms) AS averageDurationMs,p.p95DurationMs
+       FROM agent_events e LEFT JOIN p95 p ON p.agent_id=e.agent_id
+       WHERE e.tenant_id=? AND e.occurred_at>=? AND e.occurred_at<?
+         AND e.event_type IN ('run.completed','run.failed')
+       GROUP BY e.agent_id,p.p95DurationMs ORDER BY runs DESC LIMIT 100`,
+    ).bind(tenantId, period.start, period.end, tenantId, period.start, period.end),
     ).bind(tenantId, period.start, period.end).all<AgentPerformanceRow>(),
     db.prepare(
       `SELECT agent_id AS agentId,provider_id AS providerId,model_key AS modelKey,
