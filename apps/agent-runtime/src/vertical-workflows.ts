@@ -1,4 +1,4 @@
-import type { AgentDefinition, AgentSession } from "./index.js";
+import type { AgentDefinition, AgentRole, AgentSession } from "./index.js";
 
 export type OperationalAgentVertical =
   | "clinic"
@@ -96,6 +96,71 @@ export interface VerticalWorkflowDependencies {
   readonly readAdapters?: Partial<Record<OperationalAgentVertical, VerticalReadAdapter>>;
   readonly createId: (prefix: string) => string;
   readonly now?: () => Date;
+}
+
+/**
+ * Canonical runtime catalogue for the six operational agents in Phase 11.
+ * They are deliberately disabled and tool-free until tenant configuration,
+ * reviewed adapters, runtime enable enforcement and owner approval are in place.
+ */
+export function createOperationalAgentDefinitions(): readonly AgentDefinition[] {
+  const definitions: readonly {
+    id: string;
+    vertical: OperationalAgentVertical;
+    displayName: string;
+    description: string;
+    allowedRoles: readonly AgentRole[];
+  }[] = [
+    {
+      id: "clinic-ai-agent",
+      vertical: "clinic",
+      displayName: "Clinic AI Agent",
+      description: "Answers clinic-approved questions and collects appointment or staff-help requests.",
+      allowedRoles: ["clinic_admin", "doctor", "receptionist", "public_visitor"],
+    },
+    {
+      id: "sales-lead-agent",
+      vertical: "sales",
+      displayName: "Sales Agent",
+      description: "Qualifies sales enquiries and prepares a tenant-scoped staff handoff.",
+      allowedRoles: ["business_owner", "staff", "public_visitor"],
+    },
+    {
+      id: "real-estate-agent",
+      vertical: "real_estate",
+      displayName: "Real Estate Agent",
+      description: "Collects property enquiries and viewing preferences without claiming availability.",
+      allowedRoles: ["business_owner", "staff", "public_visitor"],
+    },
+    {
+      id: "restaurant-agent",
+      vertical: "restaurant",
+      displayName: "Restaurant Agent",
+      description: "Collects reservation and catering requests without confirming a booking.",
+      allowedRoles: ["business_owner", "staff", "public_visitor"],
+    },
+    {
+      id: "ecommerce-support-agent",
+      vertical: "ecommerce",
+      displayName: "E-commerce Agent",
+      description: "Collects order-support and return enquiries without changing store orders.",
+      allowedRoles: ["business_owner", "staff", "public_visitor"],
+    },
+    {
+      id: "local-business-agent",
+      vertical: "local_services",
+      displayName: "Local Business Agent",
+      description: "Collects service enquiries and booking requests for local businesses.",
+      allowedRoles: ["business_owner", "staff", "public_visitor"],
+    },
+  ];
+  return Object.freeze(definitions.map((definition) => Object.freeze({
+    ...definition,
+    version: "1",
+    enabled: false,
+    allowedRoles: Object.freeze([...definition.allowedRoles]),
+    toolIds: Object.freeze([] as string[]),
+  })));
 }
 
 export type VerticalWorkflowInput =
