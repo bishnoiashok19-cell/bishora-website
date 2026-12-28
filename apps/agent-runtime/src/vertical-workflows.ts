@@ -43,7 +43,7 @@ export interface VerticalRequestReceipt {
 }
 
 export interface VerticalRequestPort {
-  /** Must persist idempotently and enforce tenant isolation in the database. */
+  /** Must persist idempotently and enforce tenant isolation; repeated keys return the same request ID. */
   create(command: VerticalRequestCommand): Promise<VerticalRequestReceipt>;
 }
 
@@ -304,9 +304,11 @@ export class VerticalAgentWorkflowService {
       payload,
       idempotencyKey: input.idempotencyKey,
     });
-    if (!request.created) return Object.freeze({ mode: "request", request });
+    // A request may already be persisted while a previous handoff write failed.
+    // Derive stable IDs from the idempotent request ID and always retry the
+    // handoff/event writes; adapters must upsert/insert-ignore by these IDs.
     const now = this.deps.now?.() ?? new Date();
-    const handoffId = this.deps.createId("handoff");
+    const handoffId = `handoff_${request.id}`;
     await this.deps.handoffs.request({
       id: handoffId,
       tenantId: scope.tenantId,
@@ -317,7 +319,7 @@ export class VerticalAgentWorkflowService {
       createdAt: now.toISOString(),
     });
     await this.deps.events.write({
-      id: this.deps.createId("evt"),
+      id: `evt_${request.id}`,
       tenantId: scope.tenantId,
       agentId: input.agent.id,
       correlationId: scope.correlationId,
