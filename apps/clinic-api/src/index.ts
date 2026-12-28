@@ -290,10 +290,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
       return error("The booking could not be completed. Please try again.", 500, "BOOKING_FAILED");
     }
 
-    // Record successful booking conversion only after the appointment transaction succeeds.
+    // Count confirmed bookings as an aggregate operational metric. Attach a visitor
+    // session only when analytics consent was explicitly granted.
+    const bookingCookies=request.headers.get("Cookie")||"";
+    const bookingConsent=bookingCookies.split(";").map((part)=>part.trim()).find((part)=>part.startsWith("bishora_analytics_consent="))?.slice("bishora_analytics_consent=".length);
+    const bookingVisitor=bookingConsent==="granted"?bookingCookies.split(";").map((part)=>part.trim()).find((part)=>part.startsWith("__Host-bishora-visitor="))?.slice("__Host-bishora-visitor=".length):null;
+    const safeBookingVisitor=bookingVisitor&&/^[a-f0-9]{32}$/.test(bookingVisitor)?bookingVisitor:null;
+    const bookingHash=safeBookingVisitor?await crypto.subtle.digest("SHA-256",new TextEncoder().encode(safeBookingVisitor)):null;
+    const bookingVisitorHash=bookingHash?[...new Uint8Array(bookingHash)].map((byte)=>byte.toString(16).padStart(2,"0")).join(""):null;
     await env.DB.prepare(
-      "INSERT INTO clinic_analytics_events(id,tenant_id,event_type,doctor_id,service_id) VALUES(?,?,'appointment_booking_confirmed',?,?)",
-    ).bind(id("cae"), tenant.id, doctorId, serviceId).run();
+      "INSERT INTO clinic_analytics_events(id,tenant_id,event_type,doctor_id,service_id,visitor_session_hash) VALUES(?,?,'appointment_booking_confirmed',?,?,?)",
+    ).bind(id("cae"), tenant.id, doctorId, serviceId, bookingVisitorHash).run();
 
     return json({
       appointment: { id: appointmentId, status: "confirmed", startsAt: slot.starts_at, endsAt: slot.ends_at },
