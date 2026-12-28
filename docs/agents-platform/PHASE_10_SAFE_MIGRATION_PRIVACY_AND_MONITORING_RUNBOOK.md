@@ -80,3 +80,28 @@ The receiver and query indexes are source-ready, but the Clinic/Agent Runtime pr
 ## 6. Current honest completion boundary
 
 Source changes and operational runbook are committed on the feature branch. Database migrations have not been applied, consent UI is not yet connected, sender forwarding is not yet configured, no alert destination exists, and no tests/typecheck/build/deployment have been run. Phase 10 remains **IN PROGRESS**.
+
+
+## 7. Website analytics consent UI (source added; legal review pending)
+
+- Website now displays a first-visit consent banner with separate allow-analytics and essential-only choices.
+- The choice is stored in `bishora_analytics_consent` for up to one year.
+- GA4 script loading is gated on the explicit `granted` value. Choosing essential-only does not load the script.
+- The privacy notice is available at `/privacy`; visitors can reopen cookie preferences there.
+- Withdrawing consent sends Google Consent Mode `analytics_storage=denied` for the current page session.
+- The notice is a technical draft, not legal approval. Before production analytics is enabled, add verified data-controller/business contact details, processor disclosures, retention terms and reviewed rights/complaints information.
+
+## 8. Platform Admin operational event view
+
+The authenticated `GET /api/platform/admin/analytics` response now includes up to 100 recent operational events in the selected date range. The Platform Admin Analytics & Monitoring view displays only the safe allowlisted event fields: severity, service, event code, short safe summary, tenant ID and correlation ID. Do not add raw request bodies, headers, patient/customer messages, tokens or provider exception strings to this feed.
+
+The HMAC receiver's timestamp/content-length digit patterns were corrected. Verify valid and invalid signatures, stale timestamps, oversized bodies, malformed JSON, duplicate IDs and tenant metadata handling in the consolidated test session.
+
+## 9. Remaining gates (not claimed complete)
+
+- Producer-side Clinic/Agent Runtime forwarding is not connected to the Marketplace receiver.
+- No alert destination or credentials are configured; real notifications remain pending.
+- Provider invoice exports are not available; cost reconciliation remains pending.
+- No test D1 database IDs were supplied; migrations have not been applied.
+- Privacy notice legal review and business-owner details remain pending.
+- No tests, typecheck, build, deployment or remote migration have been run.
