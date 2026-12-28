@@ -107,7 +107,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  const context=await activeStaff(req,env);if(!context)return fail("CLINIC_ACCESS_REQUIRED","Sign in with an active clinic staff account and select a clinic.",401);
  const {staff}=context;
  if(path==="/api/clinic/message-templates"&&(method==="GET"||method==="POST")){
-  if(!admin(staff)&&method!=="GET")return fail("FORBIDDEN","Only clinic admins can manage message templates.",403);
+  if(!admin(staff)&&method!=="GET")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can manage message templates.",403);
   if(method==="GET"){
    const rows=await env.DB.prepare("SELECT id,channel,name,locale,purpose,body,provider_template_id AS providerTemplateId,approved,active,created_at AS createdAt,updated_at AS updatedAt FROM clinic_message_templates WHERE tenant_id=? ORDER BY updated_at DESC LIMIT 200").bind(staff.tenantId).all();
    return reply({templates:rows.results});
@@ -122,7 +122,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const templateMatch=path.match(/^\/api\/clinic\/message-templates\/([A-Za-z0-9_-]{1,100})$/);
  if(templateMatch&&method==="PATCH"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can update message templates.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can update message templates.",403);
   const b=await body(req);if(typeof b?.active!=="boolean")return fail("VALIDATION_ERROR","An active boolean is required.",400);
   const result=await env.DB.prepare("UPDATE clinic_message_templates SET active=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(b.active?1:0,staff.tenantId,templateMatch[1]).run();
   if(!result.meta.changes)return fail("TEMPLATE_NOT_FOUND","Template not found.",404);
@@ -130,13 +130,13 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   return reply({updated:true,active:b.active});
  }
  if(path==="/api/clinic/message-delivery-logs"&&method==="GET"){
-  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can view delivery logs.",403);
+  if(!admin(staff)&&staff.role!=="receptionist")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and receptionists can view delivery logs.",403);
   const rows=await env.DB.prepare("SELECT id,channel,purpose,status,provider_message_id AS providerMessageId,failure_code AS failureCode,created_at AS createdAt,updated_at AS updatedAt FROM clinic_message_delivery_logs WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200").bind(staff.tenantId).all();
   return reply({logs:rows.results,liveDeliveryConfigured:false});
  }
  // Channel consent and outbound queue: clinic staff identity and tenant are server-derived.
  if(path==="/api/clinic/channel-consents"&&(method==="GET"||method==="POST")){
-  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can manage channel consent.",403);
+  if(!admin(staff)&&staff.role!=="receptionist")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and receptionists can manage channel consent.",403);
   if(method==="GET"){
    const rows=await env.DB.prepare("SELECT channel,recipient_hash AS recipientHash,transactional_allowed AS transactionalAllowed,marketing_allowed AS marketingAllowed,captured_at AS capturedAt,source,revoked_at AS revokedAt FROM clinic_channel_consents WHERE tenant_id=? ORDER BY captured_at DESC LIMIT 200").bind(staff.tenantId).all();
    return reply({consents:rows.results});
@@ -155,14 +155,14 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const consentRevoke=path.match(/^\/api\/clinic\/channel-consents\/([a-f0-9]{64})\/(revoke)$/);
  if(consentRevoke&&method==="POST"){
-  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can revoke channel consent.",403);
+  if(!admin(staff)&&staff.role!=="receptionist")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and receptionists can revoke channel consent.",403);
   const result=await env.DB.prepare("UPDATE clinic_channel_consents SET transactional_allowed=0,marketing_allowed=0,revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND recipient_hash=?").bind(staff.tenantId,consentRevoke[1]).run();
   if(!result.meta.changes)return fail("CONSENT_NOT_FOUND","Consent record not found.",404);
   await audit(env,staff,"channel.consent.revoked","channel_consent",consentRevoke[1].slice(0,24));
   return reply({revoked:true});
  }
  if(path==="/api/clinic/message-outbox"&&method==="POST"){
-  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can enqueue outbound messages.",403);
+  if(!admin(staff)&&staff.role!=="receptionist")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and receptionists can enqueue outbound messages.",403);
   const b=await body(req),channel=clean(b?.channel,20),purpose=clean(b?.purpose,20),recipient=clean(b?.recipient,254),templateId=clean(b?.templateId,100),idempotencyKey=clean(b?.idempotencyKey,120);
   const payload=b?.payload&&typeof b.payload==="object"&&!Array.isArray(b.payload)?b.payload as Record<string,unknown>:null;
   if(!["email","whatsapp"].includes(channel)||!["transactional","marketing","support"].includes(purpose)||!recipient||!idempotencyKey||!/^[A-Za-z0-9_-]{12,120}$/.test(idempotencyKey)||!payload)return fail("VALIDATION_ERROR","Valid channel, purpose, recipient, idempotencyKey and payload are required.",400);
@@ -187,7 +187,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const handoffMatch=path.match(/^\/api\/clinic\/chat\/conversations\/([A-Za-z0-9_-]{1,100})\/(handoff|claim|resolve)$/);
  if(handoffMatch&&method==="POST"){
-  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can manage handoff.",403);
+  if(!admin(staff)&&staff.role!=="receptionist")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and receptionists can manage handoff.",403);
   const sessionId=handoffMatch[1],action=handoffMatch[2];
   const session=await env.DB.prepare("SELECT id,handoff_status,assigned_staff_id AS assignedStaffId FROM clinic_chat_sessions WHERE tenant_id=? AND id=? AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(staff.tenantId,sessionId).first<{id:string;handoff_status:string;assignedStaffId:string|null}>();
   if(!session)return fail("CHAT_NOT_FOUND","Active chat conversation was not found.",404);
@@ -212,7 +212,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   }
  }
  if(path==="/api/clinic/chat/conversations"&&method==="GET"){
-  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can access the chat inbox.",403);
+  if(!admin(staff)&&staff.role!=="receptionist")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and receptionists can access the chat inbox.",403);
   const rows=await env.DB.prepare(`
    SELECT s.id,s.status,s.handoff_status AS handoffStatus,s.assigned_staff_id AS assignedStaffId,s.handoff_reason AS handoffReason,s.created_at AS createdAt,s.last_message_at AS lastMessageAt,
     (SELECT body FROM clinic_chat_messages m WHERE m.tenant_id=s.tenant_id AND m.session_id=s.id ORDER BY m.created_at DESC LIMIT 1) AS lastMessage
@@ -223,7 +223,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const chatMessagesMatch=path.match(/^\/api\/clinic\/chat\/conversations\/([A-Za-z0-9_-]{1,100})\/messages$/);
  if(chatMessagesMatch&&(method==="GET"||method==="POST")){
-  if(!admin(staff)&&staff.role!=="receptionist")return fail("FORBIDDEN","Only clinic admins and receptionists can access the chat inbox.",403);
+  if(!admin(staff)&&staff.role!=="receptionist")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and receptionists can access the chat inbox.",403);
   const sessionId=chatMessagesMatch[1];
   const session=await env.DB.prepare("SELECT id,status FROM clinic_chat_sessions WHERE tenant_id=? AND id=? LIMIT 1").bind(staff.tenantId,sessionId).first<{id:string;status:string}>();
   if(!session)return fail("CHAT_NOT_FOUND","Chat conversation was not found.",404);
@@ -242,7 +242,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   return reply({sent:true,messageId,status:"saved"},201);
  }
  if(path==="/api/clinic/staff/invitations"&&method==="POST"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can invite clinic staff.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can invite clinic staff.",403);
   const b=await body(req),email=clean(b?.email,180).toLowerCase(),role=clean(b?.role,20),doctorId=clean(b?.doctorId,100);
   if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||!["doctor","receptionist"].includes(role))return fail("VALIDATION_ERROR","A valid email and doctor or receptionist role are required.",400);
   if(role==="doctor"&&(!doctorId||!await env.DB.prepare("SELECT 1 FROM doctors WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,doctorId).first()))return fail("DOCTOR_REQUIRED","Select an active doctor profile for this invitation.",400);
@@ -256,7 +256,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  if(!clinicMatch)return fail("NOT_FOUND","Clinic route not found.",404);
  const resource=clinicMatch[1];
  if(resource==="knowledge"&&method==="POST"&&path==="/api/clinic/knowledge"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can manage clinic knowledge.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can manage clinic knowledge.",403);
   const b=await body(req),title=clean(b?.title,160),source=clean(b?.source,240)||"clinic_admin",content=typeof b?.content==="string"?b.content.replace(/\r\n/g,"\n").trim():"";
   if(title.length<2||content.length<20||content.length>50000)return fail("VALIDATION_ERROR","Provide a title and 20–50,000 characters of approved clinic information.",400);
   const id=makeId("ckb"),normalized=content.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,"");
@@ -277,7 +277,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  }
  const knowledgeMatch=path.match(/^\/api\/clinic\/knowledge\/([a-z0-9_-]+)$/);
  if(resource==="knowledge"&&knowledgeMatch&&method==="DELETE"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can delete clinic knowledge.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can delete clinic knowledge.",403);
   const id=knowledgeMatch[1],row=await env.DB.prepare("SELECT id FROM clinic_knowledge_documents WHERE tenant_id=? AND id=? AND status='active'").bind(staff.tenantId,id).first();if(!row)return fail("NOT_FOUND","Knowledge document not found.",404);
   await env.DB.batch([env.DB.prepare("UPDATE clinic_knowledge_documents SET status='deleted',deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(staff.tenantId,id),env.DB.prepare("DELETE FROM clinic_knowledge_chunks WHERE tenant_id=? AND document_id=?").bind(staff.tenantId,id)]);
   await audit(env,staff,"clinic.knowledge.deleted","clinic_knowledge_document",id);return reply({deleted:true,documentId:id});
@@ -288,7 +288,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   return reply({profile});
  }
  if(resource==="profile"&&method==="PATCH"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can update clinic settings.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can update clinic settings.",403);
   const b=await body(req);if(!b)return fail("INVALID_BODY","A JSON object is required.",400);
   const name=clean(b.name,140),tz=clean(b.timezone,80),address=clean(b.address,300),email=clean(b.contactEmail,180).toLowerCase(),phone=clean(b.contactPhone,25),description=clean(b.description,1000),enabled=b.bookingEnabled===true?1:b.bookingEnabled===false?0:null;
   if(name.length<2||!tz||email&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)||phone&&!/^\+?[0-9 ()-]{7,20}$/.test(phone)||enabled===null)return fail("VALIDATION_ERROR","Clinic profile fields are invalid.",400);
@@ -302,12 +302,12 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const rows=await env.DB.prepare("SELECT id,name,specialty,active FROM doctors WHERE tenant_id=? ORDER BY name").bind(staff.tenantId).all();return reply({doctors:rows.results});
  }
  if(resource==="doctors"&&method==="POST"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can add doctors.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can add doctors.",403);
   const b=await body(req),name=clean(b?.name,120),specialty=clean(b?.specialty,120);if(name.length<2)return fail("VALIDATION_ERROR","Doctor name is required.",400);
   const doctorId=makeId("doc");await env.DB.prepare("INSERT INTO doctors(id,tenant_id,name,specialty,active) VALUES(?,?,?,?,1)").bind(doctorId,staff.tenantId,name,specialty||null).run();await audit(env,staff,"doctor.created","doctor",doctorId);return reply({doctorId},201);
  }
  if(resource==="doctors"&&method==="PATCH"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can update doctors.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can update doctors.",403);
   const b=await body(req),doctorId=clean(b?.doctorId,100),name=clean(b?.name,120),specialty=clean(b?.specialty,120),active=b?.active===false?0:1;
   if(!doctorId||name.length<2)return fail("VALIDATION_ERROR","doctorId and doctor name are required.",400);
   const r=await env.DB.prepare("UPDATE doctors SET name=?,specialty=?,active=? WHERE tenant_id=? AND id=?").bind(name,specialty||null,active,staff.tenantId,doctorId).run();if(!r.meta.changes)return fail("NOT_FOUND","Doctor not found.",404);await audit(env,staff,"doctor.updated","doctor",doctorId);return reply({updated:true});
@@ -316,7 +316,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const rows=await env.DB.prepare("SELECT id,name,duration_minutes AS durationMinutes,fee_minor AS feeMinor,currency,active FROM services WHERE tenant_id=? ORDER BY name").bind(staff.tenantId).all();return reply({services:rows.results});
  }
  if(resource==="services"&&(method==="POST"||method==="PATCH")){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can manage services and fees.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can manage services and fees.",403);
   const b=await body(req),name=clean(b?.name,120),duration=Number(b?.durationMinutes),fee=Number(b?.feeMinor),currency=clean(b?.currency,3).toUpperCase()||"INR";
   if(name.length<2||!Number.isInteger(duration)||duration<5||duration>480||!Number.isInteger(fee)||fee<0||currency.length!==3)return fail("VALIDATION_ERROR","Service name, duration, fee and currency are invalid.",400);
   if(method==="POST"){const serviceId=makeId("svc");await env.DB.prepare("INSERT INTO services(id,tenant_id,name,duration_minutes,fee_minor,currency,active) VALUES(?,?,?,?,?,?,1)").bind(serviceId,staff.tenantId,name,duration,fee,currency).run();await audit(env,staff,"service.created","service",serviceId);return reply({serviceId},201)}
@@ -324,7 +324,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const r=await env.DB.prepare("UPDATE services SET name=?,duration_minutes=?,fee_minor=?,currency=?,active=? WHERE tenant_id=? AND id=?").bind(name,duration,fee,currency,active,staff.tenantId,serviceId).run();if(!r.meta.changes)return fail("NOT_FOUND","Service not found.",404);await audit(env,staff,"service.updated","service",serviceId);return reply({updated:true});
  }
  if(resource==="schedules"&&method==="POST"&&url.pathname==="/api/clinic/schedules/generate"){
-  if(!admin(staff))return fail("FORBIDDEN","Only clinic admins can generate appointment slots.",403);
+  if(!admin(staff))await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins can generate appointment slots.",403);
   const b=await body(req),from=clean(b?.dateFrom,10),to=clean(b?.dateTo,10);
   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(from)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(to)||Date.parse(to+"T00:00:00Z")<Date.parse(from+"T00:00:00Z")||Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z")>31*86400000)return fail("INVALID_DATE_RANGE","Provide a valid date range of at most 32 calendar days.",400);
   const clinic=await env.DB.prepare("SELECT timezone FROM tenants WHERE id=?").bind(staff.tenantId).first<{timezone:string}>();if(!clinic)return fail("NOT_FOUND","Clinic not found.",404);
@@ -353,7 +353,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const rows=await env.DB.prepare("SELECT id,doctor_id AS doctorId,service_id AS serviceId,starts_at AS startsAt,ends_at AS endsAt,kind,reason FROM doctor_schedule_exceptions WHERE tenant_id=? AND (? IS NULL OR doctor_id=?) ORDER BY starts_at DESC LIMIT 200").bind(staff.tenantId,doctorId,doctorId).all();return reply({exceptions:rows.results});
  }
  if(resource==="schedules"&&method==="POST"&&url.pathname==="/api/clinic/schedules/exceptions"){
-  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins or doctors can add schedule exceptions.",403);
+  if(!admin(staff)&&staff.role!=="doctor")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins or doctors can add schedule exceptions.",403);
   const b=await body(req),doctorId=staff.role==="doctor"?staff.doctorId:clean(b?.doctorId,100),serviceId=clean(b?.serviceId,100),starts=clean(b?.startsAt,40),ends=clean(b?.endsAt,40),kind=clean(b?.kind,20),reason=clean(b?.reason,300);
   if(!doctorId||!Number.isFinite(Date.parse(starts))||!Number.isFinite(Date.parse(ends))||Date.parse(ends)<=Date.parse(starts)||!["leave","blocked","extra_hours"].includes(kind))return fail("VALIDATION_ERROR","Schedule exception fields are invalid.",400);
   const doctor=await env.DB.prepare("SELECT 1 FROM doctors WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,doctorId).first();if(!doctor)return fail("NOT_FOUND","Active doctor not found.",404);
@@ -361,12 +361,12 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const exceptionId=makeId("exc");await env.DB.prepare("INSERT INTO doctor_schedule_exceptions(id,tenant_id,doctor_id,service_id,starts_at,ends_at,kind,reason,created_by) VALUES(?,?,?,?,?,?,?,?,?)").bind(exceptionId,staff.tenantId,doctorId,serviceId||null,new Date(starts).toISOString(),new Date(ends).toISOString(),kind,reason||null,staff.id).run();await audit(env,staff,"schedule.exception.created","schedule_exception",exceptionId);return reply({exceptionId},201);
  }
  if(resource==="schedules"&&method==="GET"){
-  if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
+  if(staff.role==="doctor"&&!staff.doctorId)await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
   const doctorId=staff.role==="doctor"?staff.doctorId:clean(url.searchParams.get("doctorId"),100);
   const rows=await env.DB.prepare("SELECT id,doctor_id AS doctorId,service_id AS serviceId,weekday,starts_local AS startsLocal,ends_local AS endsLocal,slot_interval_minutes AS slotIntervalMinutes,effective_from AS effectiveFrom,effective_until AS effectiveUntil,active FROM doctor_schedule_rules WHERE tenant_id=? AND (? IS NULL OR doctor_id=?) ORDER BY weekday,starts_local").bind(staff.tenantId,doctorId,doctorId).all();return reply({schedules:rows.results});
  }
  if(resource==="schedules"&&(method==="POST"||method==="PATCH")){
-  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins or doctors can manage schedules.",403);
+  if(!admin(staff)&&staff.role!=="doctor")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins or doctors can manage schedules.",403);
   const b=await body(req),doctorId=staff.role==="doctor"?staff.doctorId:clean(b?.doctorId,100),serviceId=clean(b?.serviceId,100),weekday=Number(b?.weekday),start=clean(b?.startsLocal,5),end=clean(b?.endsLocal,5),interval=Number(b?.slotIntervalMinutes),active=b?.active===false?0:1;
   if(!doctorId||!serviceId||!Number.isInteger(weekday)||weekday<0||weekday>6||!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(end)||end<=start||!Number.isInteger(interval)||interval<5||interval>240)return fail("VALIDATION_ERROR","Schedule fields are invalid.",400);
   const owns=await env.DB.prepare("SELECT 1 FROM doctors WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,doctorId).first();const service=await env.DB.prepare("SELECT 1 FROM services WHERE tenant_id=? AND id=? AND active=1").bind(staff.tenantId,serviceId).first();if(!owns||!service)return fail("NOT_FOUND","Active doctor or service not found in this clinic.",404);
@@ -379,11 +379,11 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   const rows=await env.DB.prepare("SELECT a.id,a.status,a.created_at AS createdAt,a.slot_id AS slotId,a.doctor_id AS doctorId,a.service_id AS serviceId,s.starts_at AS startsAt,s.ends_at AS endsAt,d.name AS doctorName,sv.name AS serviceName,p.id AS patientId,p.name AS patientName,p.phone AS patientPhone FROM appointments a JOIN appointment_slots s ON s.tenant_id=a.tenant_id AND s.id=a.slot_id JOIN doctors d ON d.tenant_id=a.tenant_id AND d.id=a.doctor_id JOIN services sv ON sv.tenant_id=a.tenant_id AND sv.id=a.service_id JOIN patients p ON p.tenant_id=a.tenant_id AND p.id=a.patient_id WHERE a.tenant_id=? AND (? IS NULL OR a.doctor_id=?) ORDER BY s.starts_at DESC LIMIT ?").bind(staff.tenantId,doctorId,doctorId,limit).all();return reply({appointments:rows.results});
  }
  if(resource==="appointments"&&method==="PATCH"){
-  if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
+  if(staff.role==="doctor"&&!staff.doctorId)await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
   const b=await body(req),appointmentId=clean(b?.appointmentId,100),action=clean(b?.action,20),reason=clean(b?.reason,300);
   if(!appointmentId||!["cancel","complete","no_show","reschedule"].includes(action))return fail("VALIDATION_ERROR","Appointment and supported action are required.",400);
   const appt=await env.DB.prepare("SELECT id,doctor_id AS doctorId,slot_id AS slotId,status FROM appointments WHERE tenant_id=? AND id=?").bind(staff.tenantId,appointmentId).first<{id:string;doctorId:string;slotId:string;status:string}>();if(!appt)return fail("NOT_FOUND","Appointment not found.",404);if(appt.status!=="confirmed")return fail("CONFLICT","Only a confirmed appointment can be changed.",409);
-  if(staff.role==="doctor"&&appt.doctorId!==staff.doctorId)return fail("FORBIDDEN","Doctors can only manage their own appointments.",403);
+  if(staff.role==="doctor"&&appt.doctorId!==staff.doctorId)await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Doctors can only manage their own appointments.",403);
   if(action==="reschedule"){
    const newSlotId=clean(b?.newSlotId,100);if(!newSlotId||newSlotId===appt.slotId)return fail("VALIDATION_ERROR","Choose a different appointment slot.",400);
    const replacementId=makeId("appt"),rescheduleId=makeId("resh"),idempotency=makeId("idem");
@@ -397,7 +397,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
    await audit(env,staff,"appointment.rescheduled","appointment",appointmentId);return reply({rescheduled:true,replacementAppointmentId:replacementId});
   }
   if(action==="cancel"||action==="complete"||action==="no_show"){
-   if(action!=="cancel"&&!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins or the assigned doctor can complete appointments.",403);
+   if(action!=="cancel"&&!admin(staff)&&staff.role!=="doctor")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins or the assigned doctor can complete appointments.",403);
    const status=action==="cancel"?"cancelled":action==="complete"?"completed":"no_show";
    const r=await env.DB.prepare("UPDATE appointments SET status=? WHERE tenant_id=? AND id=? AND status='confirmed'").bind(status,staff.tenantId,appointmentId).run();if(!r.meta.changes)return fail("CONFLICT","Appointment is no longer confirmed.",409);
    await env.DB.prepare("UPDATE appointment_status_history SET reason=?,actor_staff_id=? WHERE tenant_id=? AND appointment_id=? AND id=(SELECT id FROM appointment_status_history WHERE tenant_id=? AND appointment_id=? ORDER BY created_at DESC LIMIT 1)").bind(reason||null,staff.id,staff.tenantId,appointmentId,staff.tenantId,appointmentId).run();
@@ -405,7 +405,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   }
  }
  if(resource==="patients"&&url.pathname==="/api/clinic/patients/records"&&method==="POST"){
-  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can upload patient records.",403);
+  if(!admin(staff)&&staff.role!=="doctor")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and doctors can upload patient records.",403);
   if(!env.PATIENT_RECORDS)return fail("STORAGE_NOT_CONFIGURED","Private patient-record storage is not configured.",503);
   const patientId=clean(url.searchParams.get("patientId"),100),recordType=clean(req.headers.get("X-Record-Type"),32)||"document",displayName=clean(req.headers.get("X-Display-Name"),120),mediaType=(req.headers.get("Content-Type")||"").split(";")[0].toLowerCase();
   if(!patientId||!["document","lab_report","prescription_reference","other"].includes(recordType)||!displayName||!["application/pdf","image/jpeg","image/png"].includes(mediaType))return fail("VALIDATION_ERROR","Patient, record type, display name and PDF/JPEG/PNG content type are required.",400);
@@ -419,14 +419,14 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   await audit(env,staff,"patient.record.uploaded","patient_record",id);return reply({recordId:id,displayName,mediaType,sizeBytes:bytes.byteLength},201);
  }
  if(resource==="patients"&&url.pathname==="/api/clinic/patients/records"&&method==="GET"){
-  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can view patient records.",403);
+  if(!admin(staff)&&staff.role!=="doctor")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and doctors can view patient records.",403);
   const patientId=clean(url.searchParams.get("patientId"),100);if(!patientId)return fail("PATIENT_ID_REQUIRED","A patientId is required.",400);
   const rows=await env.DB.prepare("SELECT id,record_type AS recordType,display_name AS displayName,media_type AS mediaType,size_bytes AS sizeBytes,created_at AS createdAt FROM clinic_patient_record_refs r WHERE tenant_id=? AND patient_id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=r.tenant_id AND a.patient_id=r.patient_id AND a.doctor_id=?)) ORDER BY created_at DESC LIMIT 100").bind(staff.tenantId,patientId,staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).all();
   await audit(env,staff,"patient.records.listed","patient",patientId);return reply({records:rows.results});
  }
  const recordMatch=url.pathname.match(/^\/api\/clinic\/patients\/records\/([a-f0-9_-]+)$/);
  if(resource==="patients"&&recordMatch&&method==="DELETE"){
-  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can delete patient records.",403);
+  if(!admin(staff)&&staff.role!=="doctor")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and doctors can delete patient records.",403);
   if(!env.PATIENT_RECORDS)return fail("STORAGE_NOT_CONFIGURED","Private patient-record storage is not configured.",503);
   const row=await env.DB.prepare("SELECT id,patient_id AS patientId,object_key AS objectKey FROM clinic_patient_record_refs WHERE tenant_id=? AND id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=clinic_patient_record_refs.tenant_id AND a.patient_id=clinic_patient_record_refs.patient_id AND a.doctor_id=?))").bind(staff.tenantId,recordMatch[1],staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).first<{id:string;patientId:string;objectKey:string}>();
   if(!row)return fail("NOT_FOUND","Patient record not found in your permitted clinic scope.",404);
@@ -437,7 +437,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   return reply({deleted:true,recordId:row.id});
  }
  if(resource==="patients"&&recordMatch&&method==="GET"){
-  if(!admin(staff)&&staff.role!=="doctor")return fail("FORBIDDEN","Only clinic admins and doctors can download patient records.",403);
+  if(!admin(staff)&&staff.role!=="doctor")await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins and doctors can download patient records.",403);
   if(!env.PATIENT_RECORDS)return fail("STORAGE_NOT_CONFIGURED","Private patient-record storage is not configured.",503);
   const row=await env.DB.prepare("SELECT id,patient_id AS patientId,object_key AS objectKey,display_name AS displayName,media_type AS mediaType FROM clinic_patient_record_refs WHERE tenant_id=? AND id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=clinic_patient_record_refs.tenant_id AND a.patient_id=clinic_patient_record_refs.patient_id AND a.doctor_id=?))").bind(staff.tenantId,recordMatch[1],staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).first<{id:string;patientId:string;objectKey:string;displayName:string;mediaType:string}>();
   if(!row)return fail("NOT_FOUND","Patient record not found in your permitted clinic scope.",404);
@@ -446,7 +446,7 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
   return new Response(object.body,{headers:{"content-type":row.mediaType,"content-disposition":`attachment; filename*=UTF-8''${encodeURIComponent(row.displayName)}`,"cache-control":"private, no-store","x-content-type-options":"nosniff"}});
  }
  if(resource==="patients"&&method==="GET"){
-  if(staff.role==="doctor"&&!staff.doctorId)return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
+  if(staff.role==="doctor"&&!staff.doctorId)await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);
   const patientId=clean(url.searchParams.get("patientId"),100);if(!patientId)return fail("PATIENT_ID_REQUIRED","A patientId is required.",400);
   const patient=await env.DB.prepare("SELECT id,name,phone,created_at AS createdAt FROM patients WHERE tenant_id=? AND id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM appointments a WHERE a.tenant_id=patients.tenant_id AND a.patient_id=patients.id AND a.doctor_id=?))").bind(staff.tenantId,patientId,staff.role==="doctor"?staff.doctorId:null,staff.role==="doctor"?staff.doctorId:null).first();
   if(!patient)return fail("NOT_FOUND","Patient not found in your permitted clinic scope.",404);
