@@ -48,14 +48,20 @@ export async function handleProviderWebhook(request:Request,env:WebhookEnv):Prom
  if(channel==="whatsapp"){
   if(!await verifyHmacWebhook(raw,request.headers.get("x-hub-signature-256"),env.META_WEBHOOK_APP_SECRET))return json({error:"INVALID_SIGNATURE"},401);
   let body:any;try{body=JSON.parse(raw)}catch{return json({error:"INVALID_JSON"},400)}
-  if(body?.object!=="whatsapp_business_account"||!Array.isArray(body.entry))return json({error:"INVALID_META_EVENT"},400);
+  if(!body||typeof body!=="object"||body.object!=="whatsapp_business_account"||!Array.isArray(body.entry)||body.entry.length>100)return json({error:"INVALID_META_EVENT"},400);
   let accepted=0,duplicates=0;
-  for(const entry of body.entry)for(const change of entry.changes||[])for(const status of change.value?.statuses||[]){
-   const eventId=String(status.id||"")+":"+String(status.status||"")+":"+String(status.timestamp||"");
-   const messageId=String(status.id||"");
-   const state=status.status==="sent"?"sent":status.status==="delivered"?"delivered":status.status==="read"?"read":status.status==="failed"?"failed":null;
-   if(!eventId||!messageId||!state)continue;
-   if(await persistStatus(env,"whatsapp",eventId,messageId,state))accepted++;else duplicates++;
+  for(const entry of body.entry){
+   if(!entry||typeof entry!=="object"||!Array.isArray(entry.changes)||entry.changes.length>100)continue;
+   for(const change of entry.changes){
+    if(!change||typeof change!=="object"||!change.value||typeof change.value!=="object"||!Array.isArray(change.value.statuses)||change.value.statuses.length>100)continue;
+    for(const status of change.value.statuses){
+     if(!status||typeof status!=="object"||typeof status.id!=="string"||status.id.length<1||status.id.length>200||typeof status.timestamp!=="string"||status.timestamp.length>32)continue;
+     const state=status.status==="sent"?"sent":status.status==="delivered"?"delivered":status.status==="read"?"read":status.status==="failed"?"failed":null;
+     if(!state)continue;
+     const eventId=status.id+":"+status.status+":"+status.timestamp;
+     if(await persistStatus(env,"whatsapp",eventId,status.id,state))accepted++;else duplicates++;
+    }
+   }
   }
   return json({accepted,duplicates});
  }
