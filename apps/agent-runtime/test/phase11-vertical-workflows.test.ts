@@ -44,8 +44,8 @@ function fixture(vertical: OperationalAgentVertical, tenantId = "tenant-a", crea
     { tenantId, text: "Tenant approved information", source: "business-profile" },
     { tenantId: "tenant-other", text: "Must never be exposed", source: "other-tenant" },
   ]) };
-  const handoffs = { request: vi.fn(async () => undefined) };
-  const events = { write: vi.fn(async () => undefined) };
+  const handoffs = { request: vi.fn(async (_input: { id: string }) => undefined) };
+  const events = { write: vi.fn(async (_input: { id: string }) => undefined) };
   const service = new VerticalAgentWorkflowService({
     requests, knowledge, handoffs, events,
     createId: (prefix) => `${prefix}-1`,
