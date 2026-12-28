@@ -87,16 +87,24 @@ describe("Phase 11 six-agent operational workflow foundation", () => {
   });
 
 
-  it("does not create a second staff handoff when an idempotent request already exists", async () => {
+  it("retries handoff and audit idempotently when the request already exists", async () => {
     const f = fixture("sales", "tenant-a", false);
-    const result = await f.service.execute({
-      mode: "request", session: f.session, agent: f.agent, conversationId: "conversation-1",
-      requestType: "lead", payload: { interest: "Website" }, idempotencyKey: "idempotency-1",
-    });
-    expect(result.mode).toBe("request");
-    if (result.mode === "request") expect(result.handoffId).toBeUndefined();
-    expect(f.handoffs.request).not.toHaveBeenCalled();
-    expect(f.events.write).not.toHaveBeenCalled();
+    const input = {
+      mode: "request" as const, session: f.session, agent: f.agent, conversationId: "conversation-1",
+      requestType: "lead" as const, payload: { interest: "Website" }, idempotencyKey: "idempotency-1",
+    };
+    const first = await f.service.execute(input);
+    const retry = await f.service.execute(input);
+    expect(first.mode).toBe("request");
+    expect(retry.mode).toBe("request");
+    if (first.mode === "request" && retry.mode === "request") {
+      expect(first.handoffId).toBe("handoff_request-1");
+      expect(retry.handoffId).toBe(first.handoffId);
+    }
+    expect(f.handoffs.request).toHaveBeenCalledTimes(2);
+    expect(f.handoffs.request.mock.calls[0][0].id).toBe(f.handoffs.request.mock.calls[1][0].id);
+    expect(f.events.write).toHaveBeenCalledTimes(2);
+    expect(f.events.write.mock.calls[0][0].id).toBe(f.events.write.mock.calls[1][0].id);
   });
 
   it("rejects a session whose verified tenant differs from its principal", async () => {
