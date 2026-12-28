@@ -36,12 +36,21 @@ jobs:
           npm run typecheck
           npm run build
 
-      - name: Install and verify agent runtime
+      - name: Install agent runtime dependencies
+        if: always()
+        working-directory: apps/agent-runtime
+        run: npm install
+
+      - name: Typecheck and test agent runtime independently
         if: always()
         working-directory: apps/agent-runtime
         run: |
-          npm install
-          npm run check
+          TYPECHECK_STATUS=0
+          npm run typecheck || TYPECHECK_STATUS=$?
+          TEST_STATUS=0
+          npm test || TEST_STATUS=$?
+          if [ "$TYPECHECK_STATUS" -ne 0 ]; then exit "$TYPECHECK_STATUS"; fi
+          exit "$TEST_STATUS"
 
       - name: Install and verify marketplace API billing
         if: always()
