@@ -56,8 +56,7 @@ export async function getClinicPhase10Analytics(
        WHERE e.tenant_id=? AND e.occurred_at>=? AND e.occurred_at<?
          AND e.event_type IN ('run.completed','run.failed')
        GROUP BY e.agent_id,p.p95DurationMs ORDER BY runs DESC LIMIT 100`,
-    ).bind(tenantId, period.start, period.end, tenantId, period.start, period.end),
-    ).bind(tenantId, period.start, period.end).all<AgentPerformanceRow>(),
+    ).bind(tenantId, period.start, period.end, tenantId, period.start, period.end).all<AgentPerformanceRow>(),
     db.prepare(
       `SELECT agent_id AS agentId,provider_id AS providerId,model_key AS modelKey,
         COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,
