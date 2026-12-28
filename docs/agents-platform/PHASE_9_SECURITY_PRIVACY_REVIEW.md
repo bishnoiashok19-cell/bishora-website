@@ -196,7 +196,7 @@ These are source/documentation changes only. No test, typecheck, build, migratio
 
 1. The clinic API limiter and public chat limiter exist, but marketplace/admin/billing and all other route classes need a complete route-by-route coverage check.
 2. Marketplace request-size validation currently relies on the Content-Length header; enforce a streamed body cap to prevent missing/false length cases.
-3. Security denial events are not consistently recorded across all authentication and authorization rejection paths.
+3. The 28 clinic-management role-denial branches now conditionally record denial events; other authentication/authorization rejection paths and audit persistence behaviour still require review and tests.
 4. A complete tenant data export/deletion lifecycle is not established.
 5. Backup/restore and secret-rotation procedures require operational configuration and evidence beyond source code.
 6. The security posture cannot be certified from source inspection alone; migrations, tests, CI, configuration, and isolated restore exercises remain necessary.
@@ -220,10 +220,17 @@ These are source/documentation changes only. No test, typecheck, build, migratio
 | Data minimization & retention | Partial | No |
 | Data export & deletion | Remaining | No |
 | Encryption & secret rotation | Partial | No |
-| Access-denial audit events | Partial | No |
+| Access-denial audit events | 28 clinic-management role-denial branches corrected to conditionally audit; other paths and tests remain | No |
 | Backup & restore | Remaining | No |
 | Rate limiting | Clinic + selected marketplace routes; marketplace admin limits added; full route coverage pending | No |
 | API validation | Streamed body caps added to clinic management, public booking and marketplace JSON parsing; schemas/tests pending | No |
 | Security audit | Remaining | No |
 
 **Overall:** Phase 9 is IN PROGRESS. No item is certified complete by this source-only review.
+
+
+## Additional implementation update — 2026-12-28
+
+- Corrected 28 unbraced authorization guards in `apps/clinic-api/src/clinic-management.ts`; authorized roles are no longer unconditionally returned 403 from those branches. Unauthorized roles still trigger the intended tenant-scoped denial audit before the 403 response. Commit: `ad3a1da686942cd7853d4cc6cfc19527967539f7`.
+- Added a 120/minute hashed-IP rate-limit bucket for provider webhook ingress and a corresponding test case. Commits: `06d62c2585b7b13e0abb1a098a441c06c325b182`, `2e0a68084eef65a15b23701fb4a9bf6e478ab850`.
+- These changes have not been tested or deployed. Consolidated testing of all 12 phases remains deferred.
