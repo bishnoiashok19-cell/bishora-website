@@ -329,3 +329,27 @@ The following source work was added after the initial inventory. It is committed
 ## 7. Current overall status
 
 **Phase 10 remains IN PROGRESS.** Source implementation has advanced, but no checklist item is promoted to end-to-end Verified until migrations, integration, permissions, correctness and test evidence are available. Main branch remains untouched; no production deployment or remote migration has been performed.
+
+
+## 8. Additional implementation — consent UI and admin monitoring (2026-12-28)
+
+### Source changes committed
+
+| Area | Change | Status |
+|---|---|---|
+| Website consent UI | Added a first-visit consent banner with explicit “Analytics allow” and “essential only” choices, a persistent first-party preference cookie, and a route to the privacy notice. | Source implemented; browser acceptance tests pending. |
+| Privacy notice | Added `/privacy` with a plain-language cookie/analytics notice and a way to reopen cookie preferences. The notice explicitly flags owner/legal details that still require review. | Draft/source implemented; legal approval and controller/contact details remain pending. |
+| GA4 consent gating | GA4 script initialization now requires `bishora_analytics_consent=granted`. Withdrawal sends a Google Consent Mode update to deny analytics storage for the current page session. | Source implemented; verify with browser/network tests and GA4 debug view. |
+| Platform admin monitoring | Admin analytics API now returns up to 100 recent safe operational events; Analytics & Monitoring view renders severity, service, event code, safe summary, tenant and correlation ID. | Source implemented; API/UI authorization and end-to-end data tests pending. |
+| HMAC receiver validation | Fixed escaped digit regular expressions so content-length and 10-digit timestamp checks match actual decimal digits. | Source correction committed; signature acceptance/rejection tests pending. |
+
+### Newly remaining / blocked work
+
+1. Clinic and Agent Runtime event producers still need to forward events to the Marketplace receiver. The receiver is not proof of end-to-end ingestion until a sender is connected.
+2. Real alert notifications still need an approved destination, delivery secret, retry policy, owner and acknowledgement workflow. No destination or credentials were provided, so no live notification was configured.
+3. Provider invoice reconciliation still needs actual provider invoice exports, billing currency/period mapping and a reviewed import/reconciliation workflow. The current cost view remains ledger-recorded estimates only.
+4. Test D1 databases and their actual database IDs are required before migrations `clinic 0015` and `marketplace 0008–0009` can be applied safely.
+5. Legal owner/contact details, data controller identity, processor disclosures, retention decisions and applicable rights/complaint process require the business owner/legal reviewer; the new privacy notice deliberately identifies these as pending instead of inventing them.
+6. All tests, typecheck, build and end-to-end checks remain deferred to the consolidated test session, as instructed.
+
+**No production deployment, remote migration, or production secret configuration was performed.**
