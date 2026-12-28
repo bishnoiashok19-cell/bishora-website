@@ -28,6 +28,21 @@ describe("clinic API rate limiting", () => {
     expect(mock.prepare).not.toHaveBeenCalled();
   });
 
+  it("applies a defensive IP limit to signed provider webhook routes", async () => {
+    const mock = databaseWithCount(121);
+    const response = await enforceClinicApiRateLimit(
+      new Request("https://api.test/api/webhooks/whatsapp", {
+        method: "POST",
+        headers: { "CF-Connecting-IP": "203.0.113.11" },
+      }),
+      mock.db,
+    );
+
+    expect(response?.status).toBe(429);
+    expect(response?.headers.get("retry-after")).toBeTruthy();
+    expect(mock.prepare).toHaveBeenCalledOnce();
+  });
+
   it("does not apply the clinic limiter to unrelated routes", async () => {
     const mock = databaseWithCount(1);
     const response = await enforceClinicApiRateLimit(
