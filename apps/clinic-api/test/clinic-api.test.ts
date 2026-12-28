@@ -93,7 +93,8 @@ function splitSqlStatements(sql: string): string[] {
       index += 1;
       state = "block";
     } else if (char === ";") {
-      if (/^\s*CREATE\s+TRIGGER\b/i.test(buffer)) {
+      const statementStart = buffer.replace(/^\s*(?:(?:--[^\n]*(?:\n|$))|(?:\/\*[\s\S]*?\*\/\s*))*/, "");
+      if (/^CREATE\s+TRIGGER\b/i.test(statementStart)) {
         const opens = (buffer.match(/\b(BEGIN|CASE)\b/gi) || []).length;
         const closes = (buffer.match(/\bEND\b/gi) || []).length;
         if (closes < opens) continue;
