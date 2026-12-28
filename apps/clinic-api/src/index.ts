@@ -55,7 +55,7 @@ async function readJsonObject(request: Request): Promise<JsonRecord | null> {
   const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   if (contentType !== "application/json" && !contentType.endsWith("+json")) return null;
   const declared = request.headers.get("content-length");
-  if (declared !== null && (!/^\\d+$/.test(declared.trim()) || Number(declared) > MAX_PUBLIC_BOOKING_BODY_BYTES)) return null;
+  if (declared !== null && (!/^\d+$/.test(declared.trim()) || Number(declared) > MAX_PUBLIC_BOOKING_BODY_BYTES)) return null;
   if (!request.body) return null;
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
