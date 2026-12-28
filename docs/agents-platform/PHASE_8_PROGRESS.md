@@ -159,3 +159,10 @@ For the seven items in the owner's latest Phase 8 progress screenshot:
 - Payment Gateway integration, recurring charges, provider-confirmed renewal and failed-payment retry/recovery require Ashok's approved provider, merchant onboarding/KYC, pricing/refund/tax decisions, and provider credentials/webhook secret configured outside source control.
 - Invoice issuance must wait for verified billing events and approved invoice numbering/tax/GST policy. Invoice tables and history remain a foundation, not issued customer invoices.
 - Upgrade activation remains blocked on verified payment confirmation; the downgrade scheduler is source-implemented but still requires verification.
+
+
+## Verification performed for this implementation pass
+
+- Exercised the new migration's table/index structure and the reserve/settle SQL sequence in an isolated local SQLite in-memory harness using synthetic tenant data.
+- Confirmed first reservation succeeds, same request ID is idempotent, quota exhaustion is denied, successful settlement increments used count once, and duplicate settlement does not increment again.
+- This is a SQL logic smoke test only, not a Cloudflare D1 migration run or Worker integration test. No repository npm tests, TypeScript checks, website build, live migration, production deployment or payment-provider test has been run.
