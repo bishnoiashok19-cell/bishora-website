@@ -36,10 +36,6 @@ jobs:
           npm run typecheck
           npm run build
 
-      - name: Install agent runtime test tooling
-        if: always()
-        run: npm install --no-save --no-audit --no-fund typescript@5.9.3 vitest@4.1.12
-
       - name: Typecheck and test agent runtime independently
         if: always()
         run: |
