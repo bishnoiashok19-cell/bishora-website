@@ -74,3 +74,33 @@ Phase 11 contains exactly these six deliverables:
 ## Completion decision
 
 Phase 11 is **not complete**. This slice closes the missing catalogue/type-level foundation for all six roadmap entries, but the five vertical workflows and the custom builder still require implementation, integration, and consolidated verification.
+
+
+## Additional source implementation — tenant-scoped vertical request queue
+
+- Added migration `0012_phase11_vertical_request_queue.sql` for a tenant-scoped request inbox covering Sales leads, Real Estate enquiries/viewing requests, Restaurant reservation/catering requests, E-commerce order-support/return requests, and Local Business service/booking requests.
+- Added authenticated `GET /api/customer/vertical-requests` to list only the active tenant's requests.
+- Added authenticated `POST /api/customer/vertical-requests` with vertical/request-type allowlists, per-vertical field allowlists, bounded field lengths, payload-size limits, sensitive-field rejection and audit logging.
+- Added manager-only `PATCH /api/customer/vertical-requests/:id` status transitions to `in_review`, `resolved` or `rejected`, scoped by tenant and audited.
+- The queue is an intake and staff-handoff foundation only. It does not connect to a CRM, property inventory, restaurant reservation provider, ecommerce order system, payment service or booking calendar. It never confirms availability, bookings, orders, returns or refunds.
+- Migration is authored but has not been applied to any database. API and migration tests have not been run, per the consolidated-testing instruction.
+
+## Updated remaining work after the request-queue slice
+
+1. Add a customer-facing request inbox and staff workflow UI in the authenticated workspace.
+2. Connect Sales lead records to a selected CRM provider and implement consent-aware follow-up.
+3. Connect Real Estate requests to a verified tenant property inventory and viewing calendar.
+4. Connect Restaurant requests to an authoritative menu, availability and reservation system.
+5. Connect E-commerce support to verified customer authentication and a store order/returns API.
+6. Connect Local Business requests to service catalogue, staff availability and booking calendar.
+7. Add secure provider credential configuration, per-tenant connection ownership, scopes and rotation.
+8. Add platform review/approval UI for custom-agent drafts and a publish lifecycle.
+9. Enforce tenant agent enable/disable preference in the authoritative runtime execution gateway (not merely store the preference).
+10. Add staff dashboard, assignment, notifications, escalation and human-handoff completion.
+11. Add integration, tenant-isolation, permission, migration and end-to-end tests in the consolidated Phase 12 session.
+
+## Additional commits
+
+- `503b1b28373a9b1daf4990abc198de3686a81f83` — tenant-scoped vertical request intake/list API.
+- `71318297815082928abccb52d3064129229f3063` — Phase 11 request queue migration.
+- `d11a4cc56811712214997f282a50d1af31269707` — audited request status workflow.
