@@ -1,6 +1,6 @@
 import { handleCustomerWorkspace } from "./customer-workspace.js";
 import { handlePlatformAdmin } from "./platform-admin.js";
-import { handleBilling } from "./billing.js";
+import { handleBilling, processBillingLifecycle } from "./billing.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -174,5 +174,9 @@ export default {
     const headers = new Headers(response.headers);
     for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  },
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    // Safe housekeeping only: never attempts a charge or payment-provider call.
+    await processBillingLifecycle(env);
   },
 };
