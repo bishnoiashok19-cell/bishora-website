@@ -1,0 +1,41 @@
+# Example only — do not treat as an active backup configuration.
+# Fill in only after the Cloudflare account owner approves the resources,
+# retention, access policy, RPO/RTO and isolated restore target.
+environment: replace-with-environment-name
+provider: cloudflare
+resources:
+  d1:
+    - logical_name: clinic-database
+      database_id: REPLACE_WITH_NON_SECRET_DATABASE_ID
+      backup_method: provider-supported-snapshot-or-export
+      schedule_utc: "REPLACE_WITH_APPROVED_SCHEDULE"
+      retention_days: REPLACE_WITH_APPROVED_RETENTION_DAYS
+  r2:
+    - logical_name: private-patient-records
+      bucket_name: REPLACE_WITH_PRIVATE_BUCKET_NAME
+      backup_method: provider-supported-object-versioning-or-copy
+      schedule_utc: "REPLACE_WITH_APPROVED_SCHEDULE"
+      retention_days: REPLACE_WITH_APPROVED_RETENTION_DAYS
+security:
+  encryption_at_rest_confirmed: false
+  encryption_evidence_reference: REQUIRED_BEFORE_ACTIVATION
+  backup_role_least_privilege_reviewed: false
+  credentials_stored_in_secret_manager: true
+  public_access_blocked: true
+recovery:
+  rpo: REQUIRES_BUSINESS_OWNER_APPROVAL
+  rto: REQUIRES_BUSINESS_OWNER_APPROVAL
+  isolated_restore_database: REPLACE_WITH_NON_PRODUCTION_DATABASE_ID
+  isolated_restore_bucket: REPLACE_WITH_NON_PRODUCTION_BUCKET_NAME
+  production_overwrite_allowed: false
+  synthetic_data_only: true
+verification:
+  migration_version_recorded: false
+  row_count_checks: REQUIRED
+  object_count_and_checksum_checks: REQUIRED
+  tenant_boundary_checks: REQUIRED
+  restore_started_at_utc: NOT_RUN
+  restore_completed_at_utc: NOT_RUN
+  recovery_duration: NOT_MEASURED
+  approver: REQUIRED
+  evidence_location: REQUIRED
