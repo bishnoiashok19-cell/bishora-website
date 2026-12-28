@@ -216,3 +216,33 @@ All seven official Phase 10 areas now have source-level implementation work or i
 - Cost per tenant and agent: clinic and marketplace cost breakdowns. Actual provider invoice reconciliation and currency normalization remain.
 
 No test, typecheck, build, migration application, deployment or live integration verification has been performed. The migration file remains unapplied.
+
+
+## 10. Follow-up implementation on the nine remaining gaps — 2026-12-28
+
+### Additional source changes committed
+- `apps/agent-runtime/src/index.ts`
+  - Added a safe optional tool-event callback to runtime execution.
+  - Emits per-tool success/failure outcome and measured duration; does not include tool input/output or patient/customer content in telemetry.
+- `apps/agent-runtime/src/agent-turn-service.ts`
+  - Persists per-tool completed/failed telemetry through the existing allowlisted `AgentEventLogger`, scoped to tenant, agent and correlation ID.
+- `apps/clinic-api/src/phase10-analytics.ts`
+  - Computes p95 run duration using ranked D1 window-function aggregation.
+  - Reports tool-level calls, completed/failed counts, failure rate, average duration and maximum duration.
+- `apps/marketplace-api/src/customer-workspace.ts`
+  - Adds authenticated CSV export for the same tenant-scoped usage report using `?format=csv`.
+  - CSV cells are quoted/escaped; export contains aggregate usage only, not conversation content or patient details.
+
+### Updated nine-item outstanding-gap ledger
+1. **p95 Response Time + Tool Performance — Partially addressed.** p95 run latency and per-tool duration/failure metrics are now implemented in source. Provider network latency as a separate measure, dashboard presentation and test verification remain.
+2. **AI Resolution vs Human Resolution — Still partial.** Existing conversation/handoff states are surfaced, but no approved outcome taxonomy or explicit resolution attribution is stored. Do not infer AI resolution merely because a conversation is closed.
+3. **Unique Visitor Tracking — Still pending.** Requires a privacy/consent decision and a durable, non-identifying session design; no IP-based visitor identity has been added.
+4. **Provider Failed Calls + Latency — Partially addressed.** Runtime failures and total run duration are recorded; provider-specific attempt-level latency, retry count and provider error classification are not yet separately persisted.
+5. **Customer Report Export + Filters — Partially addressed.** Date range validation/filtering already exists; authenticated CSV export is now available at the usage-report endpoint. UI download control and additional agent/provider filters remain.
+6. **Unified Worker/Service Error Monitoring — Still partial.** Platform operational event reporting and clinic runtime failure reporting remain separate databases. Unified ingestion, dashboards across all services and alert routing remain.
+7. **Actual Provider Invoice Reconciliation — Not implementable from current repository data alone.** No provider invoice feed, billing credentials, invoice records or verified pricing/FX reconciliation source is configured. Keep cost labeled as estimate/recorded ledger; do not call it actual spend.
+8. **Alert Notification Configuration — Source design only / pending.** No verified notification destination, owner-approved thresholds, delivery credentials or alert recipient is available. Do not send alerts or add a guessed destination.
+9. **Migration + Endpoint Testing — Pending.** Migration remains source-only and unapplied. Must run in a disposable/local D1 environment first, then automated tests/typecheck/build and endpoint tests. No production migration.
+
+### Explicit acceptance rule
+Phase 10 stays **IN PROGRESS**. Source work is not equivalent to verified completion. Items 7, 8 and 9 require external billing/configuration or safe test-environment setup; items 2, 3 and 6 need explicit product/privacy/architecture decisions. No production resources were changed.
