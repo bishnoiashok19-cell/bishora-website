@@ -246,3 +246,40 @@ No test, typecheck, build, migration application, deployment or live integration
 
 ### Explicit acceptance rule
 Phase 10 stays **IN PROGRESS**. Source work is not equivalent to verified completion. Items 7, 8 and 9 require external billing/configuration or safe test-environment setup; items 2, 3 and 6 need explicit product/privacy/architecture decisions. No production resources were changed.
+
+
+## Additional Phase 10 implementation batch — 2026-12-28
+
+### New source changes
+- **Conversation resolution attribution**
+  - Added marketplace migration `0008_phase10_conversation_resolution.sql` with explicit `resolution_type`, `resolved_at`, and `resolved_by` fields.
+  - Added tenant-scoped manager-only PATCH endpoint `/api/customer/conversations/:id/resolution`.
+  - Customer workspace conversation history now exposes an explicit AI / human / unresolved selector for business owners, workspace admins and managers.
+  - This records a human-confirmed attribution; it does not infer AI success from a closed conversation.
+- **Privacy-minimized unique visitor sessions**
+  - Added clinic migration `0015_phase10_visitor_sessions.sql`.
+  - Public appointment slot search issues a random, first-party, HttpOnly, Secure, SameSite=Lax 30-minute session cookie; only SHA-256 of the random token is stored in the analytics event. No IP address, fingerprint, patient name or phone is used for visitor identity.
+  - Clinic analytics now reports distinct short-lived visitor sessions alongside slot-search and booking event counts.
+  - This is a short-lived session metric, not a long-term unique-person metric; consent/legal review and real booking conversion attribution still require review.
+- **Provider attempt telemetry**
+  - Agent Runtime now emits provider request completed/failed events with measured duration and coarse error classification.
+  - AgentTurnService stores the event with tenant, agent and correlation scope; provider ID/model key are allowlisted metadata.
+  - Clinic analytics now reports provider attempt count, failures, failure rate, average latency and maximum latency.
+  - No automatic retries were added; retry policy remains dependent on provider idempotency and retryable error classification.
+- **Customer report filters and export**
+  - Customer usage endpoint accepts validated date range plus tenant-scoped agent and provider filters.
+  - Customer dashboard exposes date, agent ID and provider filters and an authenticated CSV download.
+- **Unified monitoring**
+  - Existing clinic and marketplace telemetry stores remain separate D1 databases. A true cross-worker unified feed is not implemented because no secure service-to-service ingestion credential/transport is configured. Do not label this complete.
+
+### Updated status of the five additional items
+1. AI vs human resolution attribution — **Source implemented; migration and endpoint verification pending.**
+2. Unique visitor tracking — **Source implemented as 30-minute pseudonymous session metric; consent/legal review and booking conversion attribution pending.**
+3. Provider failed calls and latency — **Source implemented for provider request success/failure and duration; retry count/retry instrumentation and provider-specific dashboard verification pending.**
+4. Customer report export and filters — **Source implemented (date/agent/provider filters + CSV endpoint/UI); runtime verification pending.**
+5. Unified error monitoring — **Partial only.** Existing platform and clinic error views remain separate; secure inter-service ingestion, cross-worker aggregation and alert delivery are still required.
+
+### Safety and verification boundary
+- New migrations `0008_phase10_conversation_resolution.sql` and `0015_phase10_visitor_sessions.sql` are source files only and have **not** been applied to any database.
+- No tests, typecheck, build, deployment, production migration, provider invoice import, notification delivery or live endpoint verification was run.
+- Phase 10 remains **IN PROGRESS**. Source implementation is not verified completion.
