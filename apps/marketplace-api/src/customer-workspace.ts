@@ -165,10 +165,10 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
   const vertical=str(body?.vertical,24),requestType=str(body?.requestType,32);
   const allowedTypes:Record<string,string[]>={sales:["lead"],real_estate:["property_enquiry","viewing_request"],restaurant:["reservation_request","catering_request"],ecommerce:["order_support","return_request"],local_services:["service_enquiry","booking_request"]};
-  if(!body||!allowedTypes[vertical]?.includes(requestType)||!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload))return err("VALIDATION_ERROR","A supported vertical, request type and payload object are required.",400);
+  if(!body||!Object.hasOwn(allowedTypes,vertical)||!allowedTypes[vertical].includes(requestType)||!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload))return err("VALIDATION_ERROR","A supported vertical, request type and payload object are required.",400);
   const payload=body.payload as Record<string,unknown>,clean:Record<string,string>={};
   const permitted:Record<string,string[]>={sales:["name","contact","interest","budgetBand","timeline","notes"],real_estate:["transactionType","propertyType","location","budgetBand","bedrooms","moveTimeline","preferredVisit","notes"],restaurant:["partySize","preferredDate","preferredTime","menuInterest","specialRequest","contact"],ecommerce:["orderReference","supportReason","productReference","issueSummary","contact"],local_services:["serviceRequested","serviceLocation","preferredDate","preferredTime","customerQuestion","contact"]};
-  const keys=permitted[vertical]||[];
+  const keys=Object.hasOwn(permitted,vertical)?permitted[vertical]:[];
   if(Object.keys(payload).some(k=>!keys.includes(k)))return err("VALIDATION_ERROR","Payload contains fields not allowed for this request type.",400);
   for(const key of keys){const value=payload[key];if(value===undefined||value===null||value==="")continue;if(typeof value!=="string"&&typeof value!=="number")return err("VALIDATION_ERROR","Request fields must be plain text or numbers.",400);const textValue=String(value).trim();if(textValue.length>500||/(password|secret|api.?key|token|card.?number|cvv|aadhaar|pan.?number|medical.?record)/i.test(key))return err("VALIDATION_ERROR","A request field is too long or not permitted.",400);clean[key]=textValue}
   if(!Object.keys(clean).length)return err("VALIDATION_ERROR","At least one request detail is required.",400);
