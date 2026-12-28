@@ -193,6 +193,23 @@ export async function handlePlatformAdmin(request: Request, env: PlatformEnv): P
     const rows = await env.DB.prepare("SELECT s.id,s.tenant_id AS tenantId,t.business_name AS businessName,s.plan_id AS planId,p.name AS planName,s.status,s.starts_at AS startsAt,s.ends_at AS endsAt,s.provider,s.updated_at AS updatedAt FROM platform_subscriptions s JOIN customer_tenants t ON t.id=s.tenant_id JOIN platform_plans p ON p.id=s.plan_id ORDER BY s.updated_at DESC LIMIT 100").all();
     return response({ subscriptions: rows.results, billingMode: "read_only_until_provider_approval" });
   }
+  if (url.pathname === "/api/platform/admin/analytics" && request.method === "GET") {
+    const denied = requirePermission("overview:read"); if (denied) return denied;
+    const start = url.searchParams.get("start") || new Date(Date.now()-30*86400000).toISOString();
+    const end = url.searchParams.get("end") || new Date().toISOString();
+    const startMs = Date.parse(start), endMs = Date.parse(end);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs || endMs-startMs > 366*86400000) {
+      return error("INVALID_PERIOD","Analytics period must be valid and no longer than 366 days.",400);
+    }
+    const [usageByAgent, usageByTenant, conversationOutcomes, errorSummary, dailyUsage] = await Promise.all([
+      env.DB.prepare("SELECT agent_slug AS agentSlug,COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,COALESCE(SUM(output_tokens),0) AS outputTokens,COALESCE(SUM(cost_minor),0) AS recordedCostMinor,MIN(currency) AS currency FROM customer_usage_ledger WHERE occurred_at>=? AND occurred_at<? GROUP BY agent_slug ORDER BY requests DESC LIMIT 100").bind(start,end).all(),
+      env.DB.prepare("SELECT tenant_id AS tenantId,COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,COALESCE(SUM(output_tokens),0) AS outputTokens,COALESCE(SUM(cost_minor),0) AS recordedCostMinor,MIN(currency) AS currency FROM customer_usage_ledger WHERE occurred_at>=? AND occurred_at<? GROUP BY tenant_id ORDER BY recordedCostMinor DESC LIMIT 200").bind(start,end).all(),
+      env.DB.prepare("SELECT status,COUNT(*) AS conversations FROM customer_conversations WHERE started_at>=? AND started_at<? GROUP BY status").bind(start,end).all(),
+      env.DB.prepare("SELECT service,severity,COUNT(*) AS events,MAX(occurred_at) AS lastSeen FROM platform_operational_events WHERE occurred_at>=? AND occurred_at<? GROUP BY service,severity ORDER BY events DESC LIMIT 100").bind(start,end).all(),
+      env.DB.prepare("SELECT substr(occurred_at,1,10) AS day,COUNT(*) AS requests,COALESCE(SUM(input_tokens),0) AS inputTokens,COALESCE(SUM(output_tokens),0) AS outputTokens,COALESCE(SUM(cost_minor),0) AS recordedCostMinor,MIN(currency) AS currency FROM customer_usage_ledger WHERE occurred_at>=? AND occurred_at<? GROUP BY substr(occurred_at,1,10) ORDER BY day LIMIT 366").bind(start,end).all(),
+    ]);
+    return response({periodStart:start,periodEnd:end,agentUsage:usageByAgent.results,tenantUsage:usageByTenant.results,conversationOutcomes:conversationOutcomes.results,platformErrors:errorSummary.results,dailyUsage:dailyUsage.results,coverage:{modelApiUsage:"recorded_customer_usage_ledger",agentPerformance:"usage_volume_proxy_only",conversationResolution:"conversation_status_proxy_only",platformErrors:"recorded_platform_operational_events",appointmentConversion:"not_available_in_marketplace_database"},costBasis:"recorded_ledger_estimates_only",note:"This endpoint does not infer missing telemetry, AI resolution success, appointment conversion or invoiced provider cost."});
+  }
   if (url.pathname === "/api/platform/admin/usage" && request.method === "GET") {
     const denied = requirePermission("usage:read"); if (denied) return denied;
     const start = url.searchParams.get("start") || new Date(Date.now()-30*86400000).toISOString();
