@@ -110,3 +110,37 @@ Run only against local/test resources first:
 **Typecheck/build:** Not executed in this environment.  
 **Remote migration/deployment:** Not performed.  
 **Production security certification:** Not performed.
+
+## 9. Owner-requested 19-work-item tracker
+
+The owner tracks Phase 9 as ten headline deliverables plus nine detailed control workstreams. The detailed access-control workstream combines server authentication, tenant isolation and doctor-level restrictions so the count remains exactly nineteen.
+
+| # | Work item | Honest status |
+|---:|---|---|
+| 1 | Threat Model & Security Review | Source-level review documented; independent review/sign-off pending |
+| 2 | Consent & Privacy Lifecycle | Partial source controls exist; full lifecycle pending |
+| 3 | Data Minimization & Retention | Chat retention exists; all-data policy and verification pending |
+| 4 | Data Export & Deletion API | Not implemented as a complete workflow |
+| 5 | Encryption & Secret Rotation | Platform TLS/storage protections need deployment confirmation; rotation drill pending |
+| 6 | Access-Denial Audit Events | Audit foundations exist; denial-path coverage pending |
+| 7 | Backup & Restore | Operational backup/restore drill pending |
+| 8 | Rate Limiting | Source implementation and six test cases committed; execution and edge/load verification pending |
+| 9 | API Validation | Partial booking/clinic validation exists; full route inventory and validation pending |
+| 10 | Final Security Audit | Pending consolidated tests and operational review |
+| 11 | Server-side authentication hardening | Existing Firebase/session checks need full negative-path review and tests |
+| 12 | Tenant data isolation | Existing tenant-scoped queries need complete route-by-route verification |
+| 13 | Doctor-level data restrictions | Existing doctor filters need complete route-by-route verification |
+| 14 | Rate-limit policy hardening | D1 fixed-window implementation exists; trusted-proxy, abuse and load checks pending |
+| 15 | API input/schema validation | Existing bounded JSON and booking checks need full endpoint coverage |
+| 16 | Secret management | Worker secret inventory, exposure scan and rotation procedure pending |
+| 17 | Consent management | Messaging consent records and send-time checks exist; customer UX, withdrawal evidence and policy review pending |
+| 18 | Data export/deletion safeguards | Complete export, deletion request, retention exceptions and file cleanup pending |
+| 19 | Backup/restore and security audit evidence | Restore drill, evidence pack and final sign-off pending |
+
+### 9.1 Additional source correction committed
+
+A source review found that the Content-Length numeric check in both the public booking handler and clinic-management JSON reader used an over-escaped digit expression. Both checks now use the correct digit-only expression. This permits valid numeric Content-Length headers while rejecting malformed values; the streamed byte limit remains the authoritative body-size guard.
+
+**Commits for this correction:** e6cd0fda69de7917d135ba3cbaf52434fe625e2c and cf6ab78eb4c927414bfc66a016ebeee209b97e25.
+
+This correction has been committed to the feature branch but has not yet been typechecked or exercised by the consolidated test run.
