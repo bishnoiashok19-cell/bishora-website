@@ -183,6 +183,10 @@ async function handle(request: Request, env: Env): Promise<Response> {
          AND s.status = 'open' AND julianday(s.starts_at) > julianday('now')
        ORDER BY s.starts_at LIMIT 100`,
     ).bind(tenant.id, doctorId, serviceId).all();
+    // Record a privacy-safe funnel event; do not store patient or request data.
+    await env.DB.prepare(
+      "INSERT INTO clinic_analytics_events(id,tenant_id,event_type,doctor_id,service_id) VALUES(?,?,'appointment_slot_search',?,?)",
+    ).bind(id("cae"), tenant.id, doctorId, serviceId).run();
     return json({ slots: result.results });
   }
 
@@ -264,6 +268,11 @@ async function handle(request: Request, env: Env): Promise<Response> {
       }
       return error("The booking could not be completed. Please try again.", 500, "BOOKING_FAILED");
     }
+
+    // Record successful booking conversion only after the appointment transaction succeeds.
+    await env.DB.prepare(
+      "INSERT INTO clinic_analytics_events(id,tenant_id,event_type,doctor_id,service_id) VALUES(?,?,'appointment_booking_confirmed',?,?)",
+    ).bind(id("cae"), tenant.id, doctorId, serviceId).run();
 
     return json({
       appointment: { id: appointmentId, status: "confirmed", startsAt: slot.starts_at, endsAt: slot.ends_at },
