@@ -26,11 +26,17 @@ Phase 11 contains exactly these six deliverables:
 | Local Business Agent | No dedicated marketplace entry | Added a dedicated marketplace entry and capability/integration scope | Catalog entry added; runtime workflow remains |
 | Custom Business Agent Builder | No dedicated marketplace entry | Added a scoped builder entry with discovery, workflow, knowledge, permissions and approval capabilities | Catalog entry added; builder UI/backend remains |
 
-## Runtime contract update
+## Runtime contract and implementation update
 
 - Extended `AgentVertical` with `custom_business`.
-- Existing runtime verticals already include `sales`, `real_estate`, `restaurant`, `ecommerce` and `local_services`.
-- This is a type-level capability only; it does not register or activate agents.
+- Added typed business-agent blueprints for all six roadmap verticals in `apps/agent-runtime/src/business-agents.ts`.
+- Each blueprint now defines purpose, intake fields, required knowledge sources, read-only capabilities, approval-gated actions, default roles and activation requirements.
+- Added safe vertical instruction assembly that prohibits invented prices/availability/status, cross-tenant disclosure and unapproved external actions.
+- Added a strict Custom Agent Builder draft validator with bounded fields, role allowlists, sensitivity classification and rejection of unknown fields, credential-like names and production activation flags.
+- Added Phase 11 test cases for six-vertical coverage, approval gates, prompt safety and builder input validation. Tests have been authored but not run.
+- Added Local Business Agent and Custom Business Agent Builder to the enquiry form options.
+- Updated the Marketplace API enquiry allowlist to accept those two planned slugs without enabling them as live demos.
+- The work remains a source-level foundation; no vertical agent is activated or production-connected.
 
 ## Remaining implementation work
 
