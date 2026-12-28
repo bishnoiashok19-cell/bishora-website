@@ -283,3 +283,49 @@ Phase 10 stays **IN PROGRESS**. Source work is not equivalent to verified comple
 - New migrations `0008_phase10_conversation_resolution.sql` and `0015_phase10_visitor_sessions.sql` are source files only and have **not** been applied to any database.
 - No tests, typecheck, build, deployment, production migration, provider invoice import, notification delivery or live endpoint verification was run.
 - Phase 10 remains **IN PROGRESS**. Source implementation is not verified completion.
+
+
+## 6. Follow-up implementation batch — 2026-12-28
+
+The following source work was added after the initial inventory. It is committed on the feature branch, but remains **unverified** because the user requested that all tests/typecheck/build be deferred to the consolidated test session.
+
+### Source changes now present
+
+| Checklist item | New source work | Honest status |
+|---|---|---|
+| Agent performance | Provider request completion/failure events now carry measured duration and coarse error classification; clinic analytics aggregates provider attempts, failure rate, average and max latency. | **Partial** — provider telemetry path added; no verified production coverage or p95 provider latency. |
+| Conversations and resolutions | Marketplace migration `0008`; tenant-scoped manager-only resolution PATCH endpoint; customer conversation list exposes resolution type and dashboard selector. | **Source implemented** — migration and endpoint/UI tests pending; does not infer resolution automatically. |
+| Appointment conversion | Clinic migration `0015`; random 30-minute first-party visitor session; SHA-256 session hash; distinct visitor aggregation; confirmed booking can carry visitor hash. | **Partial/source implemented** — now requires explicit `bishora_analytics_consent=granted`; consent UI/legal text is not connected. Aggregate confirmed booking event remains independent of visitor consent; visitor attribution does not. |
+| Model/API usage | Provider request event instrumentation now records successful/failed provider attempts and durations. | **Partial** — model usage ledger remains separate; retries, token-level provider failure reconciliation and external invoice reconciliation are not verified. |
+| Customer usage reports | Date, agent and provider filters plus authenticated CSV export were added in the prior batch. | **Source implemented** — endpoint/UI permission, filter and CSV correctness tests pending. |
+| Platform error monitoring | Marketplace internal endpoint `POST /api/internal/ops/events` added. HMAC-SHA256 authentication, ±5-minute timestamp window, 8 KiB body cap, strict schema/allowlists and event-ID idempotency. Migration `0009` adds service/tenant time indexes. | **Partial** — receiver exists; no producer connection, alert destination or end-to-end proof. |
+| Cost per tenant and agent | Existing usage aggregation exposes estimated model cost grouped by tenant and agent. | **Partial** — still estimated model cost, not actual provider invoice reconciliation or customer billed-cost truth. |
+
+### Privacy, retention and operational safety improvements
+
+- Appointment visitor analytics is now opt-in via the first-party `bishora_analytics_consent=granted` cookie. No visitor cookie or visitor event is created without that grant.
+- A `denied` consent signal removes the current pseudonymous visitor session's analytics rows on the next slot-search request and expires its visitor cookie.
+- Booking conversion can attach the visitor hash only when consent is granted; aggregate confirmed-booking counts do not depend on visitor-level tracking.
+- Clinic appointment analytics and marketplace operational events now have source-level 90-day scheduled cleanup.
+- Added `docs/agents-platform/PHASE_10_SAFE_MIGRATION_PRIVACY_AND_MONITORING_RUNBOOK.md` with safe test-DB migration steps, consent/retention contract, HMAC receiver contract, secret configuration instructions and acceptance checklist.
+
+### Migrations now in branch
+
+- Clinic: `0015_phase10_visitor_sessions.sql` (follows existing `0014_phase10_analytics_events.sql`).
+- Marketplace: `0008_phase10_conversation_resolution.sql` and `0009_phase10_ops_ingestion.sql` (follows `0007_atomic_message_quotas.sql`).
+
+**Important:** These are source migration files only. They have not been applied to local, test, staging or production databases. No Cloudflare secret was configured. No service binding or sender-side event forwarding has been wired.
+
+### Remaining implementation and acceptance work
+
+1. Connect an approved consent banner/UI and legal text to the opt-in/withdrawal cookie contract.
+2. Wire Clinic/Agent Runtime event producers to the signed marketplace ingestion receiver using a Cloudflare Service Binding or private authenticated route, with bounded async retries and a local outbox/dead-letter strategy.
+3. Add platform-admin operational event query/dashboard and real alert destination; define severity, acknowledgement and alert ownership.
+4. Verify all seven Phase 10 metrics and customer-facing report permissions against test databases.
+5. Reconcile estimated model cost against actual provider invoice data and currency/pricing periods.
+6. Apply migrations only to confirmed non-production test databases after backups and record evidence.
+7. Run consolidated tests, typecheck and build later, as instructed. No tests/typecheck/build/deployment were run in this batch.
+
+## 7. Current overall status
+
+**Phase 10 remains IN PROGRESS.** Source implementation has advanced, but no checklist item is promoted to end-to-end Verified until migrations, integration, permissions, correctness and test evidence are available. Main branch remains untouched; no production deployment or remote migration has been performed.
