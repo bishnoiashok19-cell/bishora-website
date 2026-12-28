@@ -117,11 +117,12 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - Added bounded payload validation, rejection of unknown/sensitive fields, conversation scope checks, agent/session matching and role checks.
 - Added a read-only lookup path that can use an explicitly supplied tenant-owned vertical adapter, with tenant-filtered knowledge retrieval as the fallback.
 - Added a request-intake path that delegates persistence to an idempotency-aware request port, then creates a staff handoff and records a safe audit event.
+- Hardened partial-failure retries: handoff and audit-event IDs are now deterministically derived from the persisted request ID, so retrying an already-persisted request replays the same handoff/event IDs instead of silently leaving a request without staff follow-up. The concrete adapters must upsert/insert-ignore by those IDs.
 - Added a public export from the runtime entry point.
 - Extended the audit metadata allowlist to retain only safe vertical handoff metadata (`vertical`, `requestId`, `requestStatus`).
-- Added `apps/agent-runtime/test/phase11-vertical-workflows.test.ts` covering all six vertical request categories, tenant mismatch rejection, unknown field rejection, cross-tenant knowledge filtering, disabled-agent rejection and the six canonical agent registrations.
+- Added `apps/agent-runtime/test/phase11-vertical-workflows.test.ts` covering all six vertical request categories, tenant mismatch rejection, unknown field rejection, cross-tenant knowledge filtering, disabled-agent rejection, the six canonical agent registrations and retry-safe handoff replay.
 - The Agent Runtime Typecheck and Automated Tests passed in GitHub Actions run `52321513520`; the Website Typecheck/Build and Marketplace API typecheck/tests also passed in that run.
-- The Clinic API test suite exposed a test-environment rate-limit fixture issue. A server-controlled test-only bypass and corrected CORS expectations have now been committed; the new full CI run is pending.
+- The Clinic API test suite exposed a test-environment rate-limit fixture issue. A server-controlled test-only bypass and corrected CORS expectations have now been committed; a new full CI run is verifying those changes and the retry-safe handoff tests.
 
 ### Not completed / release blockers
 
