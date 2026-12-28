@@ -21,7 +21,7 @@ Private, non-deployed Cloudflare Worker for the Agent Marketplace.
 - `POST /api/customer/billing/cancel` — schedules or reverses cancellation at period end.
 - Trusted runtime-only `POST /api/internal/billing/usage/reserve` and `POST /api/internal/billing/usage/settle` endpoints atomically reserve, commit or release monthly message quota. They require `BILLING_INTERNAL_TOKEN` (minimum 32 characters) as a Worker secret and must only be called through a private service binding.
 
-Billing routes require a verified Firebase ID token and active tenant membership. The message usage object is API-ready; the customer dashboard still needs to render it. Migrations 0005–0007 are source only until the owner-authorized verification window. No real charges, recurring renewals or invoice issuance are enabled.
+Billing routes require a verified Firebase ID token and active tenant membership. The customer dashboard now renders the monthly message usage object. Live values still require the private Runtime-to-Marketplace service binding and migration 0007. Migrations 0005–0007 are source only until the owner-authorized verification window. No real charges, recurring renewals or invoice issuance are enabled.
 
 ## Safety
 
