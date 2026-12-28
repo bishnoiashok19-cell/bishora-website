@@ -152,7 +152,7 @@ New source hardening:
 - Clinic management JSON parser enforces a 64 KB streamed-body cap.
 - Public appointment booking parser enforces a 16 KB streamed-body cap.
 - Public clinic chat now enforces an 8 KB streamed-body cap, JSON media type, fatal UTF-8 decoding, object shape and a single allowed message field.
-- Provider webhook bodies are streamed with a 256 KB cap and fatal UTF-8 decoding before signature verification and JSON parsing.
+- Provider webhook bodies are streamed with a 256 KB cap and fatal UTF-8 decoding before signature verification and JSON parsing. Meta webhook nested arrays are type-checked and bounded before iteration.
 - Marketplace responses now add frame, referrer, permissions and HTTPS HSTS headers.
 
 Remaining:
@@ -231,3 +231,11 @@ Required consolidated checks (OpenCode, all 12 phases, when Ashok authorizes):
 - `06d62c2585b7b13e0abb1a098a441c06c325b182`: added a D1-backed hashed-IP rate-limit policy for provider webhook ingress (120 requests per 60-second window).
 - `2e0a68084eef65a15b23701fb4a9bf6e478ab850`: added a source test for webhook rate limiting. It has not been executed.
 - No migrations, tests, typechecks, builds, backups/restores, deployments, provider calls or real-patient-data operations were performed.
+
+
+## 2026-12-28 follow-up source hardening
+
+- Corrected the webhook Content-Length digit validation expression.
+- Bounded Meta webhook entry/change/status arrays and ignored malformed nested records instead of iterating unchecked values.
+- Corrected WhatsApp recipient digit normalization before provider send.
+- Tests and typecheck remain intentionally deferred; these changes are source-reviewed only.
