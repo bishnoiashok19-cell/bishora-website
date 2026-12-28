@@ -123,6 +123,8 @@ let db: TestDb;
 let env: TestEnv;
 
 async function resetData(): Promise<void> {
+  await db.prepare("DROP TRIGGER IF EXISTS audit_events_no_update").run();
+  await db.prepare("DROP TRIGGER IF EXISTS audit_events_no_delete").run();
   const cleanup = ["clinic_api_rate_limits", "agent_handoffs", "agent_events", "agent_usage_records", "agent_knowledge_documents", "agent_conversation_messages", "agent_prompt_templates", "agent_tenant_model_policies", "agent_model_pricing", "agent_tenant_usage_budgets", "agent_knowledge_chunks", "audit_events", "auth_sessions", "tenant_memberships", "users", "appointments", "patients", "appointment_slots", "services", "doctors", "tenants"]
     .map((table) => db.prepare(`DELETE FROM ${table}`));
   const seed = SEED_STATEMENTS.map((statement) => db.prepare(statement));
@@ -154,6 +156,8 @@ async function resetData(): Promise<void> {
     db.prepare("INSERT INTO appointment_slots (id, tenant_id, doctor_id, service_id, starts_at, ends_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind("slot_test_expired", "tenant_demo_1", "doctor_demo_1", "service_demo_1", EXPIRED_START, EXPIRED_END),
   ]);
+  await db.prepare("CREATE TRIGGER audit_events_no_update BEFORE UPDATE ON audit_events BEGIN SELECT RAISE(ABORT, 'AUDIT_EVENTS_APPEND_ONLY'); END").run();
+  await db.prepare("CREATE TRIGGER audit_events_no_delete BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT, 'AUDIT_EVENTS_APPEND_ONLY'); END").run();
 }
 
 beforeAll(async () => {
