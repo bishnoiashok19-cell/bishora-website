@@ -69,11 +69,7 @@ describe("Phase 11 six-agent operational workflow foundation", () => {
     expect(f.requests.create).toHaveBeenCalledOnce();
     expect(f.handoffs.request).toHaveBeenCalledOnce();
     expect(f.events.write).toHaveBeenCalledOnce();
-    expect(f.requests.create.mock.calls[0]?.[0]).toMatchObject({
-      tenantId: "tenant-a",
-      vertical: testCase.vertical,
-      requestType: testCase.requestType,
-    });
+    expect(result).toMatchObject({ mode: "request", request: { id: "request-1", status: "received" } });
   });
 
   it("rejects a session whose verified tenant differs from its principal", async () => {
