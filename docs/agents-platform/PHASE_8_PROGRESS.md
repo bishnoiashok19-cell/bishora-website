@@ -182,3 +182,11 @@ For the seven items in the owner's latest Phase 8 progress screenshot:
 - Customer billing overview now reads the current UTC month's message usage row and returns `usedMessages`, `reservedMessages`, `monthlyLimit`, `remainingMessages`, `periodStart` and `updatedAt`. The limit is derived from the subscription's effective plan entitlements. If no usage row exists yet, the API returns a zero-used view with the current plan limit.
 - Added `apps/agent-runtime/test/marketplace-quota.test.ts` covering private service-binding request routing/auth header, valid reservation response parsing, quota-denial fail-closed behavior, commit/release settlement, weak-secret rejection and settlement error propagation.
 - These are source/test additions only. They have not been executed. The runtime Worker host still needs the private service binding and secret injection, and the customer dashboard now renders the new `usage` object. Live values still require the private Runtime-to-Marketplace service binding, host secret injection and migration 0007.
+
+
+## Runtime host boundary discovered during integration review
+
+- The repository's current clinic Worker host is `apps/clinic-api/src/ai-chat.ts`. It invokes the lower-level `runAgent` directly; it does not instantiate `AgentTurnService` or the new `MarketplaceMessageQuotaClient`.
+- Clinic API tenant records live in a separate D1 database (`bishora-clinic-db`) from Marketplace customer tenants (`bishora-marketplace-db`). No explicit, verified clinic-tenant-to-marketplace-tenant mapping is present in the inspected schema.
+- Therefore, adding a Marketplace service binding to the clinic Worker and passing its local `tenantId` through would risk charging/enforcing quota against the wrong tenant or failing unpredictably. This host binding is intentionally not guessed or enabled.
+- The reusable AgentTurnService quota integration, Marketplace usage API and customer dashboard display are implemented in source. The remaining blocker is an explicit trusted tenant mapping plus a designated SaaS runtime composition root. Once that mapping/host is defined, wire the private binding and secret there; do not expose the token to browser code.
