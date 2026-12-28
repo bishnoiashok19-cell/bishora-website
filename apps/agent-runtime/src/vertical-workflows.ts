@@ -127,7 +127,7 @@ export type VerticalWorkflowResult =
   | {
       readonly mode: "request";
       readonly request: VerticalRequestReceipt;
-      readonly handoffId: string;
+      readonly handoffId?: string;
     };
 
 const REQUEST_TYPES: Readonly<Record<OperationalAgentVertical, readonly VerticalRequestType[]>> = {
@@ -239,6 +239,7 @@ export class VerticalAgentWorkflowService {
       payload,
       idempotencyKey: input.idempotencyKey,
     });
+    if (!request.created) return Object.freeze({ mode: "request", request });
     const now = this.deps.now?.() ?? new Date();
     const handoffId = this.deps.createId("handoff");
     await this.deps.handoffs.request({
