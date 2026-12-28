@@ -112,13 +112,16 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 ### Completed in this source slice
 
 - Added `apps/agent-runtime/src/vertical-workflows.ts` with a shared tenant-scoped workflow service for the six operational verticals.
+- Added `createOperationalAgentDefinitions()` as the canonical six-agent runtime catalogue (Clinic AI, Sales, Real Estate, Restaurant, E-commerce and Local Business); all definitions are disabled and have empty tool lists until runtime wiring and owner approval.
 - Added strict vertical-to-request-type allowlists and per-vertical request field allowlists.
 - Added bounded payload validation, rejection of unknown/sensitive fields, conversation scope checks, agent/session matching and role checks.
 - Added a read-only lookup path that can use an explicitly supplied tenant-owned vertical adapter, with tenant-filtered knowledge retrieval as the fallback.
 - Added a request-intake path that delegates persistence to an idempotency-aware request port, then creates a staff handoff and records a safe audit event.
 - Added a public export from the runtime entry point.
 - Extended the audit metadata allowlist to retain only safe vertical handoff metadata (`vertical`, `requestId`, `requestStatus`).
-- Added `apps/agent-runtime/test/phase11-vertical-workflows.test.ts` covering all six vertical request categories, tenant mismatch rejection, unknown field rejection, cross-tenant knowledge filtering and disabled-agent rejection.
+- Added `apps/agent-runtime/test/phase11-vertical-workflows.test.ts` covering all six vertical request categories, tenant mismatch rejection, unknown field rejection, cross-tenant knowledge filtering, disabled-agent rejection and the six canonical agent registrations.
+- The Agent Runtime Typecheck and Automated Tests passed in GitHub Actions run `52321513520`; the Website Typecheck/Build and Marketplace API typecheck/tests also passed in that run.
+- The Clinic API test suite exposed a test-environment rate-limit fixture issue. A server-controlled test-only bypass and corrected CORS expectations have now been committed; the new full CI run is pending.
 
 ### Not completed / release blockers
 
@@ -131,7 +134,7 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - E-commerce verified customer/order lookup and store order/return provider connections remain pending.
 - Local Business service catalogue, staff availability and booking calendar connections remain pending.
 - Provider credentials, per-tenant connection ownership/scopes/rotation, runtime enable enforcement, staff dashboard assignment/notifications and end-to-end verification remain pending.
-- Tests have been authored but not executed. No migration was applied, no production database was touched, and no deployment was made.
+- Agent Runtime tests have passed in CI. Full repository verification is still pending because the Clinic API suite required a test-harness correction. No migration was applied, no production database was touched, and no deployment was made.
 
 ### Current truthful status
 
