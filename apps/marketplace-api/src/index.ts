@@ -57,10 +57,54 @@ function corsHeaders(request: Request, env: Env): HeadersInit {
   const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean);
   return allowed.includes(origin) ? { "access-control-allow-origin": origin, "access-control-allow-methods": "GET,POST,PATCH,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-bishora-tenant", "access-control-max-age": "86400", "vary": "Origin" } : {};
 }
+const MAX_JSON_BODY_BYTES = 12_000;
+
+/**
+ * Enforce the request limit while reading the stream. Content-Length is only
+ * an early-rejection hint: clients may omit it or provide a misleading value.
+ * Reject non-JSON payloads before parsing and never buffer beyond the cap.
+ */
 async function parseBody(request: Request): Promise<JsonRecord | null> {
-  const length = Number(request.headers.get("content-length") || "0");
-  if (length > 12_000) return null;
-  try { const body: unknown = await request.json(); return isRecord(body) ? body : null; } catch { return null; }
+  const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json" && !contentType.endsWith("+json")) return null;
+
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    if (!/^\\d+$/.test(declaredLength.trim()) || Number(declaredLength) > MAX_JSON_BODY_BYTES) return null;
+  }
+  if (!request.body) return null;
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_JSON_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return null;
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 async function rateLimit(request: Request, env: Env, scope: string, max: number): Promise<boolean> {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -109,6 +153,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return json({ answer, remainingMessages: Math.max(0, limit - session.messageCount - 1), synthetic: true });
   }
   if (url.pathname === "/api/admin/agent-enquiries" && request.method === "GET") {
+    if (!await rateLimit(request, env, "admin-enquiries-read", 60)) return fail("RATE_LIMITED", "Too many admin requests. Try again later.", 429);
     const configuredToken = env.ADMIN_API_TOKEN || "";
     const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (configuredToken.length < 32 || !suppliedToken || (await sha256(configuredToken)) !== (await sha256(suppliedToken))) {
@@ -124,6 +169,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
     return json({ enquiries: query.results });
   }
   if (url.pathname === "/api/admin/agent-enquiries" && request.method === "PATCH") {
+    if (!await rateLimit(request, env, "admin-enquiries-write", 30)) return fail("RATE_LIMITED", "Too many admin requests. Try again later.", 429);
     const configuredToken = env.ADMIN_API_TOKEN || "";
     const suppliedToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (configuredToken.length < 32 || !suppliedToken || (await sha256(configuredToken)) !== (await sha256(suppliedToken))) {
@@ -184,6 +230,12 @@ export default {
     const headers = new Headers(response.headers);
     for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
     headers.set("x-content-type-options", "nosniff");
+    headers.set("x-frame-options", "DENY");
+    headers.set("referrer-policy", "no-referrer");
+    headers.set("permissions-policy", "camera=(), microphone=(), geolocation=()");
+    if (new URL(request.url).protocol === "https:") {
+      headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+    }
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
