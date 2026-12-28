@@ -156,6 +156,7 @@ New source hardening:
 Remaining:
 - Inventory and cover all login, admin, billing, export, upload, AI, webhook and expensive routes.
 - Use Cloudflare-provided client identity only; do not trust arbitrary forwarded headers.
+- Provider webhook routes now have an additional 120/minute hashed-IP D1 bucket as defence in depth; signature verification and replay protection are still mandatory.
 - Add tenant/user quotas where authenticated identity is available.
 - Review shared-IP effects, counter cleanup, alerting and fail-closed behavior.
 - Tune limits from legitimate traffic baselines before production launch.
@@ -207,10 +208,18 @@ Required consolidated checks (OpenCode, all 12 phases, when Ashok authorizes):
 | 3 | Data minimization & retention | Chat cleanup exists; full approved retention matrix remains | No |
 | 4 | Data export & deletion | Workflow specified; implementation remains | No |
 | 5 | Encryption & secret rotation | Existing hashes/signature checks; provider config and rotation evidence remain | No |
-| 6 | Access-denial audit events | Successful-operation audit exists; consistent denial coverage remains | No |
+| 6 | Access-denial audit events | 28 clinic-management role-denial branches now conditionally audit and deny; other handlers and verification remain | No |
 | 7 | Backup & restore | Operational runbook specified; account configuration and restore exercise remain | No |
-| 8 | Rate limiting | Clinic and selected marketplace limits; admin limits added; full route coverage remains | No |
+| 8 | Rate limiting | Clinic and selected marketplace limits; provider-webhook ingress bucket added; full route coverage and verification remain | No |
 | 9 | API validation | Streamed body caps added in three API parsers; full schemas and negative tests remain | No |
 | 10 | Security audit | Checklist specified; consolidated testing and sign-off remain | No |
 
 **Overall: Phase 9 remains IN PROGRESS.** This update improves source-level request validation and marketplace rate limiting and documents the remaining implementation and operational work. It does not mark any item verified or Phase 9 complete.
+
+
+## Source update log — 2026-12-28
+
+- `ad3a1da686942cd7853d4cc6cfc19527967539f7`: corrected 28 unbraced clinic role guards that otherwise returned 403 unconditionally. Denied requests still attempt to write a tenant-scoped denial audit event; permitted requests now continue to their route handler.
+- `06d62c2585b7b13e0abb1a098a441c06c325b182`: added a D1-backed hashed-IP rate-limit policy for provider webhook ingress (120 requests per 60-second window).
+- `2e0a68084eef65a15b23701fb4a9bf6e478ab850`: added a source test for webhook rate limiting. It has not been executed.
+- No migrations, tests, typechecks, builds, backups/restores, deployments, provider calls or real-patient-data operations were performed.
