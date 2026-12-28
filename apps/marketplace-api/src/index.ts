@@ -10,6 +10,7 @@ interface Env {
   ADMIN_API_TOKEN?: string;
   FIREBASE_PROJECT_ID?: string;
   BILLING_INTERNAL_TOKEN?: string;
+  OPS_INGEST_HMAC_SECRET?: string;
   KNOWLEDGE_BUCKET?: R2Bucket;
 }
 type JsonRecord = Record<string, unknown>;
@@ -115,8 +116,45 @@ async function rateLimit(request: Request, env: Env, scope: string, max: number)
   ).bind(scope, subject, day).first<{ request_count: number }>();
   return (result?.request_count || 0) <= max;
 }
+async function handleInternalOpsIngest(request: Request, env: Env): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/internal/ops/events" || request.method !== "POST") return null;
+  const secret = env.OPS_INGEST_HMAC_SECRET;
+  if (!secret || secret.length < 32) return fail("INGEST_NOT_CONFIGURED", "Operational event ingestion is not configured.", 503);
+  const timestamp = request.headers.get("x-bishora-timestamp") || "";
+  const signature = request.headers.get("x-bishora-signature") || "";
+  if (!/^\\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300 || !/^[a-f0-9]{64}$/.test(signature)) {
+    return fail("INGEST_AUTH_FAILED", "Operational event authentication failed.", 401);
+  }
+  const raw = await request.text();
+  if (raw.length > 8192) return fail("PAYLOAD_TOO_LARGE", "Operational event payload is too large.", 413);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestamp+"."+raw)));
+  const supplied = Uint8Array.from(signature.match(/.{2}/g) || [], (v)=>parseInt(v,16));
+  if (expected.length !== supplied.length || !expected.every((v,i)=>v===supplied[i])) return fail("INGEST_AUTH_FAILED", "Operational event authentication failed.", 401);
+  let body: unknown;
+  try { body = JSON.parse(raw); } catch { return fail("INVALID_JSON", "A valid JSON event is required.", 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return fail("INVALID_EVENT", "A valid event object is required.", 400);
+  const e = body as Record<string,unknown>;
+  const id = typeof e.id==="string" && /^[A-Za-z0-9_-]{8,100}$/.test(e.id) ? e.id : "";
+  const severity = typeof e.severity==="string" && ["debug","info","warning","error","critical"].includes(e.severity) ? e.severity : "";
+  const service = typeof e.service==="string" && ["clinic-api","agent-runtime","marketplace-api","web","worker"].includes(e.service) ? e.service : "";
+  const eventCode = typeof e.eventCode==="string" && /^[A-Z0-9_.-]{3,100}$/.test(e.eventCode) ? e.eventCode : "";
+  const messageSafe = typeof e.messageSafe==="string" ? e.messageSafe.trim().slice(0,200) : "";
+  const correlationId = typeof e.correlationId==="string" && /^[A-Za-z0-9_-]{1,120}$/.test(e.correlationId) ? e.correlationId : null;
+  const tenantId = typeof e.tenantId==="string" && /^[A-Za-z0-9_-]{1,100}$/.test(e.tenantId) ? e.tenantId : null;
+  const occurredAt = typeof e.occurredAt==="string" && Number.isFinite(Date.parse(e.occurredAt)) ? e.occurredAt : "";
+  if (!id || !severity || !service || !eventCode || !messageSafe || !occurredAt || Math.abs(Date.now()-Date.parse(occurredAt))>86400000) {
+    return fail("INVALID_EVENT", "Event fields are invalid or outside the accepted time window.", 400);
+  }
+  await env.DB.prepare("INSERT OR IGNORE INTO platform_operational_events(id,severity,service,event_code,message_safe,correlation_id,tenant_id,occurred_at) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(id,severity,service,eventCode,messageSafe,correlationId,tenantId,occurredAt).run();
+  return json({accepted:true,duplicateSafe:true});
+}
 async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  const opsIngest = await handleInternalOpsIngest(request, env);
+  if (opsIngest) return opsIngest;
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "bishora-marketplace-api", environment: env.APP_ENV || "unknown" });
   if (url.pathname === "/api/public/demo/sessions" && request.method === "POST") {
