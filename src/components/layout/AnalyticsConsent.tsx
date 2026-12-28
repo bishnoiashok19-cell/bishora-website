@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { initAnalytics } from '../../lib/analytics';
+import { initAnalytics, revokeAnalyticsConsent } from '../../lib/analytics';
 
 type Choice = 'granted' | 'denied';
 const COOKIE = 'bishora_analytics_consent';
@@ -29,6 +29,7 @@ export function AnalyticsConsent() {
     saveChoice(choice);
     setVisible(false);
     if (choice === 'granted') initAnalytics();
+    else revokeAnalyticsConsent();
   }
 
   if (!visible) return null;
