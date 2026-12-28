@@ -8,6 +8,29 @@ const err=(code:string,message:string,status:number)=>out({error:{code,message}}
 const id=(p:string)=>p+"_"+crypto.randomUUID().replace(/-/g,"");
 const csvCell=(value:unknown)=>{const raw=value===null||value===undefined?"":String(value);return '"'+raw.replace(/"/g,'""')+'"';};
 const str=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
+const draftText=(v:unknown,max:number)=>typeof v==="string"&&v.trim().length>0&&v.trim().length<=max?v.trim():null;
+const draftList=(v:unknown,min:number,max:number,itemMax:number):string[]|null=>{
+ if(!Array.isArray(v)||v.length<min||v.length>max)return null;
+ const out:string[]=[];
+ for(const item of v){const value=draftText(item,itemMax);if(!value||/(password|secret|api.?key|token|patient|medical.?record|card.?number|cvv|aadhaar|pan.?number)/i.test(value))return null;out.push(value)}
+ return [...new Set(out)];
+};
+function validateAgentDraft(value:unknown):{ok:true;draft:Record<string,unknown>}|{ok:false}{
+ if(!value||typeof value!=="object"||Array.isArray(value))return {ok:false};
+ const v=value as Record<string,unknown>;
+ const allowed=["businessName","businessGoal","targetUsers","workflowSteps","knowledgeSources","integrations","allowedRoles","successCriteria","dataSensitivity"];
+ if(Object.keys(v).some(k=>!allowed.includes(k)))return {ok:false};
+ const businessName=draftText(v.businessName,120),businessGoal=draftText(v.businessGoal,600);
+ const targetUsers=draftList(v.targetUsers,1,8,80),workflowSteps=draftList(v.workflowSteps,1,12,240);
+ const knowledgeSources=draftList(v.knowledgeSources,0,12,160),integrations=draftList(v.integrations,0,8,120);
+ const successCriteria=draftList(v.successCriteria,1,8,180);
+ const roles=["business_owner","workspace_admin","manager","staff"];
+ const allowedRoles=Array.isArray(v.allowedRoles)?[...new Set(v.allowedRoles.filter((x):x is string=>typeof x==="string"&&roles.includes(x)))]:[];
+ const sensitivity=["public","internal","confidential","regulated"].includes(String(v.dataSensitivity))?String(v.dataSensitivity):null;
+ if(!businessName||!businessGoal||!targetUsers||!workflowSteps||!knowledgeSources||!integrations||!successCriteria||!sensitivity||!allowedRoles.length||!Array.isArray(v.allowedRoles)||allowedRoles.length!==v.allowedRoles.length)return {ok:false};
+ return {ok:true,draft:{businessName,businessGoal,targetUsers,workflowSteps,knowledgeSources,integrations,allowedRoles,successCriteria,dataSensitivity:sensitivity}};
+}
+
 function b64(v:string){const s=v.replace(/-/g,"+").replace(/_/g,"/");const b=atob(s+"=".repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0))}
 async function claimsFor(req:Request,env:CustomerEnv):Promise<Claims|null>{
  const token=(req.headers.get("Authorization")||"").match(/^Bearer\s+([\w.-]+)$/i)?.[1],project=env.FIREBASE_PROJECT_ID?.trim();if(!token||!project)return null;
@@ -69,6 +92,67 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  const cm=path.match(/^\/api\/customer\/agents\/([a-z0-9-]+)\/config$/);
  if(cm&&method==="GET"){if(!allowed("agents:read"))return err("FORBIDDEN","Agent access denied.",403);const configuration=await env.DB.prepare("SELECT agent_slug AS agentId,enabled_capabilities_json AS enabledCapabilities,human_handoff_enabled AS humanHandoffEnabled,updated_at AS updatedAt FROM customer_agent_configs WHERE tenant_id=? AND agent_slug=?").bind(p.tenantId,cm[1]).first();return out({configuration:configuration||null})}
  if(cm&&method==="PATCH"){if(!allowed("agents:configure"))return err("FORBIDDEN","Agent configuration denied.",403);const b=await req.json().catch(()=>null) as Record<string,unknown>|null,assigned=await env.DB.prepare("SELECT 1 FROM customer_purchased_agents WHERE tenant_id=? AND agent_slug=?").bind(p.tenantId,cm[1]).first();if(!assigned)return err("AGENT_NOT_ASSIGNED","Agent is not assigned to this workspace.",404);const caps=Array.isArray(b?.enabledCapabilities)?b.enabledCapabilities.filter(x=>typeof x==="string").slice(0,40):[];await env.DB.prepare("INSERT INTO customer_agent_configs(tenant_id,agent_slug,enabled_capabilities_json,human_handoff_enabled,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,agent_slug) DO UPDATE SET enabled_capabilities_json=excluded.enabled_capabilities_json,human_handoff_enabled=excluded.human_handoff_enabled,updated_by=excluded.updated_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(p.tenantId,cm[1],JSON.stringify(caps),b?.humanHandoffEnabled===false?0:1,p.userId).run();await audit(env,p,"agent.config.updated","agent",cm[1]);return out({updated:true})}
+
+ if(path==="/api/customer/agent-drafts"&&method==="GET"){
+  if(!allowed("agents:read"))return err("FORBIDDEN","Agent draft access denied.",403);
+  const rows=await env.DB.prepare("SELECT id,version,status,business_name AS businessName,business_goal AS businessGoal,created_at AS createdAt,updated_at AS updatedAt FROM customer_agent_drafts WHERE tenant_id=? ORDER BY updated_at DESC LIMIT 50").bind(p.tenantId).all();
+  return out({drafts:rows.results});
+ }
+ if(path==="/api/customer/agent-drafts"&&method==="POST"){
+  if(!allowed("agents:configure"))return err("FORBIDDEN","Custom agent configuration is not allowed.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  const checked=validateAgentDraft(body?.draft);
+  if(!checked.ok)return err("INVALID_AGENT_DRAFT","Draft fields are invalid, exceed limits or contain unsupported sensitive/credential fields.",400);
+  const serialised=JSON.stringify(checked.draft);
+  if(serialised.length>12000)return err("DRAFT_TOO_LARGE","Custom agent draft exceeds the size limit.",413);
+  const draftId=id("agd");
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO customer_agent_drafts(id,tenant_id,created_by,business_name,business_goal,draft_json) VALUES(?,?,?,?,?,?)").bind(draftId,p.tenantId,p.userId,checked.draft.businessName,checked.draft.businessGoal,serialised),
+   env.DB.prepare("INSERT INTO customer_agent_draft_audit(id,tenant_id,draft_id,actor_user_id,action,version) VALUES(?,?,?,?,?,1)").bind(id("ada"),p.tenantId,draftId,p.userId,"created"),
+   audit(env,p,"agent.draft.created","agent_draft",draftId),
+  ]);
+  return out({created:true,draftId,version:1,status:"draft"},201);
+ }
+ const draftMatch=path.match(/^\/api\/customer\/agent-drafts\/([A-Za-z0-9_-]{1,100})$/);
+ if(draftMatch&&method==="GET"){
+  if(!allowed("agents:read"))return err("FORBIDDEN","Agent draft access denied.",403);
+  const row=await env.DB.prepare("SELECT id,version,status,business_name AS businessName,business_goal AS businessGoal,draft_json AS draft,created_at AS createdAt,updated_at AS updatedAt FROM customer_agent_drafts WHERE tenant_id=? AND id=?").bind(p.tenantId,draftMatch[1]).first<Record<string,unknown>>();
+  if(!row)return err("DRAFT_NOT_FOUND","Custom agent draft not found in this workspace.",404);
+  try{row.draft=JSON.parse(String(row.draft))}catch{return err("DRAFT_CORRUPT","Saved draft could not be read.",500)}
+  return out({draft:row});
+ }
+ if(draftMatch&&method==="PATCH"){
+  if(!allowed("agents:configure"))return err("FORBIDDEN","Custom agent configuration is not allowed.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  const checked=validateAgentDraft(body?.draft),expectedVersion=Number(body?.expectedVersion);
+  if(!checked.ok||!Number.isSafeInteger(expectedVersion)||expectedVersion<1)return err("VALIDATION_ERROR","A valid draft and expectedVersion are required.",400);
+  const current=await env.DB.prepare("SELECT version,status FROM customer_agent_drafts WHERE tenant_id=? AND id=?").bind(p.tenantId,draftMatch[1]).first<{version:number;status:string}>();
+  if(!current)return err("DRAFT_NOT_FOUND","Custom agent draft not found in this workspace.",404);
+  if(current.version!==expectedVersion)return err("VERSION_CONFLICT","Draft changed. Reload it before saving.",409);
+  if(current.status!=="draft")return err("DRAFT_LOCKED","Only drafts in draft status can be edited.",409);
+  const serialised=JSON.stringify(checked.draft);
+  if(serialised.length>12000)return err("DRAFT_TOO_LARGE","Custom agent draft exceeds the size limit.",413);
+  const nextVersion=current.version+1;
+  const update=await env.DB.prepare("UPDATE customer_agent_drafts SET version=?,business_name=?,business_goal=?,draft_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND version=? AND status='draft'").bind(nextVersion,checked.draft.businessName,checked.draft.businessGoal,serialised,p.tenantId,draftMatch[1],expectedVersion).run();
+  if(!update.meta.changes)return err("VERSION_CONFLICT","Draft changed. Reload it before saving.",409);
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO customer_agent_draft_audit(id,tenant_id,draft_id,actor_user_id,action,version) VALUES(?,?,?,?,?,?)").bind(id("ada"),p.tenantId,draftMatch[1],p.userId,"updated",nextVersion),
+   audit(env,p,"agent.draft.updated","agent_draft",draftMatch[1]),
+  ]);
+  return out({updated:true,draftId:draftMatch[1],version:nextVersion,status:"draft"});
+ }
+ const reviewMatch=path.match(/^\/api\/customer\/agent-drafts\/([A-Za-z0-9_-]{1,100})\/review$/);
+ if(reviewMatch&&method==="POST"){
+  if(!["business_owner","workspace_admin"].includes(p.role))return err("FORBIDDEN","Only a workspace owner or admin can request platform review.",403);
+  const changed=await env.DB.prepare("UPDATE customer_agent_drafts SET status='review_requested',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='draft'").bind(p.tenantId,reviewMatch[1]).run();
+  if(!changed.meta.changes)return err("DRAFT_NOT_REVIEWABLE","Draft was not found or is no longer editable.",409);
+  const row=await env.DB.prepare("SELECT version FROM customer_agent_drafts WHERE tenant_id=? AND id=?").bind(p.tenantId,reviewMatch[1]).first<{version:number}>();
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO customer_agent_draft_audit(id,tenant_id,draft_id,actor_user_id,action,version) VALUES(?,?,?,?,?,?)").bind(id("ada"),p.tenantId,reviewMatch[1],p.userId,"review_requested",row?.version||1),
+   audit(env,p,"agent.draft.review_requested","agent_draft",reviewMatch[1]),
+  ]);
+  return out({submittedForReview:true,status:"review_requested"});
+ }
  if(path==="/api/customer/knowledge"&&method==="GET"){if(!allowed("knowledge:read"))return err("FORBIDDEN","Knowledge access denied.",403);const docs=await env.DB.prepare("SELECT id,file_name AS fileName,collection_id AS collectionId,media_type AS mediaType,size_bytes AS sizeBytes,status,uploaded_at AS uploadedAt FROM customer_knowledge_documents WHERE tenant_id=? AND status!='deleted' ORDER BY uploaded_at DESC LIMIT 100").bind(p.tenantId).all();return out({documents:docs.results})}
  if(path==="/api/customer/knowledge"&&method==="POST"){if(!allowed("knowledge:write"))return err("FORBIDDEN","Knowledge upload denied.",403);const limits=await planEntitlements(env,p),maxDocuments=planLimit(limits,"knowledgeDocuments");if(maxDocuments!==null){const used=await env.DB.prepare("SELECT COUNT(*) AS total FROM customer_knowledge_documents WHERE tenant_id=? AND status!='deleted'").bind(p.tenantId).first<{total:number}>();if(Number(used?.total||0)>=maxDocuments)return err("PLAN_LIMIT_REACHED","This workspace has reached its plan knowledge-document limit. Upgrade the plan or remove an existing document.",429);}if(!env.KNOWLEDGE_BUCKET)return err("STORAGE_NOT_CONFIGURED","Secure R2 document storage is not configured. Upload is disabled.",503);const form=await req.formData().catch(()=>null),file=form?.get("file");if(!(file instanceof File))return err("FILE_REQUIRED","Choose a document.",400);if(!["application/pdf","text/plain","text/markdown","application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(file.type)||file.size<1||file.size>10*1024*1024)return err("FILE_NOT_ALLOWED","Only PDF, TXT, MD or DOCX files up to 10 MB are allowed.",400);const did=id("doc"),key=`tenant/${p.tenantId}/knowledge/${did}`;await env.KNOWLEDGE_BUCKET.put(key,file.stream(),{httpMetadata:{contentType:file.type}});try{await env.DB.prepare("INSERT INTO customer_knowledge_documents(id,tenant_id,collection_id,file_name,object_key,media_type,size_bytes,uploaded_by) VALUES(?,?,?,?,?,?,?,?)").bind(did,p.tenantId,"default",file.name.replace(/[\r\n]/g,"").slice(0,180),key,file.type,file.size,p.userId).run()}catch(e){await env.KNOWLEDGE_BUCKET.delete(key);throw e}await audit(env,p,"knowledge.uploaded","document",did);return out({uploaded:true,documentId:did,status:"pending"},201)}
  const resolutionMatch=path.match(/^\\/api\\/customer\\/conversations\\/([A-Za-z0-9_-]{1,100})\\/resolution$/);
