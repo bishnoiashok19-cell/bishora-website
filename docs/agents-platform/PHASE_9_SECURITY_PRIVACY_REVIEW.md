@@ -2,7 +2,7 @@
 
 **Repository:** `bishnoiashok19-cell/bishora-website`  
 **Working branch:** `feat/bishora-agent-app`  
-**Reviewed branch head:** `22fd4daebe847f6ed0fc33fc8620bde2c62119f8`  
+**Reviewed source update:** `511aa6700d08604aeb883a7f0fa9894a5fb4aa69` (Phase 9 implementation runbook; source commits immediately precede it)  
 **Review date:** 2026-12-28  
 **Scope:** Source-level review only. No migrations, tests, builds, deployment, or production data operations were run.
 
@@ -15,6 +15,20 @@
 The feature branch already contains several useful controls: server-side session validation, active membership checks, tenant-scoped queries, doctor scoping, role permissions, signed provider webhook checks, hashed session tokens, hashed recipient identifiers, consent-gated outbound messaging, clinic chat/API rate limits, request validation, safe generic error responses, security response headers, and scheduled chat-retention cleanup.
 
 However, the reviewed source does not establish a complete Phase 9 security/privacy implementation. The largest gaps are a formal threat model and security audit, customer data export/deletion workflows, encryption/key-rotation policy, complete denial-event auditing, verified backup/restore, and consistent rate limiting/API validation across every API surface.
+
+
+## Latest source hardening update — 2026-12-28
+
+The following changes were committed to `feat/bishora-agent-app` after the initial source review:
+
+- Marketplace request parsing now requires JSON content type and enforces a 12 KB limit while consuming the actual request stream. Content-Length is an early rejection hint only, not the sole size control.
+- Marketplace admin enquiry GET/PATCH endpoints now have separate D1-backed rate-limit buckets.
+- Marketplace responses add `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS for HTTPS requests.
+- Clinic management JSON bodies now have a 64 KB streamed read cap and JSON content-type validation.
+- Public clinic appointment booking JSON bodies now have a 16 KB streamed read cap and JSON content-type validation.
+- Added `docs/agents-platform/PHASE_9_SECURITY_IMPLEMENTATION_RUNBOOK.md` with a threat model, assets/trust boundaries, STRIDE-style threat register, privacy/retention/export/deletion requirements, secret-rotation and backup/restore procedures, and the consolidated security audit checklist.
+
+These are source/documentation changes only. No test, typecheck, build, migration, restore exercise, deployment, provider operation, or production data operation was run. Therefore the changes are not verified and Phase 9 remains IN PROGRESS.
 
 ## Phase 9 — 10 workstreams
 
@@ -208,8 +222,8 @@ However, the reviewed source does not establish a complete Phase 9 security/priv
 | Encryption & secret rotation | Partial | No |
 | Access-denial audit events | Partial | No |
 | Backup & restore | Remaining | No |
-| Rate limiting | Source present / partial coverage | No |
-| API validation | Partial | No |
+| Rate limiting | Clinic + selected marketplace routes; marketplace admin limits added; full route coverage pending | No |
+| API validation | Streamed body caps added to clinic management, public booking and marketplace JSON parsing; schemas/tests pending | No |
 | Security audit | Remaining | No |
 
 **Overall:** Phase 9 is IN PROGRESS. No item is certified complete by this source-only review.
