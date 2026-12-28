@@ -1,4 +1,4 @@
-import type { AgentRole, AgentVertical, JsonValue } from "./index.js";
+import type { AgentDefinition, AgentRole, AgentVertical, JsonValue } from "./index.js";
 
 export type BusinessAgentVertical = Exclude<AgentVertical, "clinic">;
 
@@ -215,6 +215,25 @@ export function buildVerticalInstruction(vertical: BusinessAgentVertical): strin
     `Approved read-only capabilities: ${blueprint.readOnlyCapabilities.join("; ")}.`,
     `Approval-gated actions (never execute without server-side permission and confirmation): ${blueprint.approvalGatedActions.join("; ")}.`,
   ].join("\n");
+}
+
+
+/**
+ * Registerable runtime definitions for the six roadmap verticals.
+ * All definitions are deliberately disabled and have no tools until tenant
+ * configuration, verified integrations and platform activation are complete.
+ */
+export function createBusinessAgentDefinitions(): readonly AgentDefinition[] {
+  return Object.values(businessAgentBlueprints).map((blueprint) => Object.freeze({
+    id: blueprint.marketplaceSlug,
+    vertical: blueprint.vertical as AgentVertical,
+    version: "1",
+    displayName: blueprint.displayName,
+    description: blueprint.purpose,
+    enabled: false,
+    allowedRoles: Object.freeze([...blueprint.defaultAllowedRoles]),
+    toolIds: Object.freeze([]),
+  }));
 }
 
 export function toJsonBlueprint(vertical: BusinessAgentVertical): JsonValue {
