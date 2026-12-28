@@ -35,7 +35,7 @@ export async function getClinicPhase10Analytics(
   if (principal.role !== "clinic_admin") throw new Error("ANALYTICS_ADMIN_REQUIRED");
   validatePeriod(period);
   const tenantId = principal.tenantId;
-  const [performance, usage, handoffs, conversations, appointmentFunnel, uniqueVisitors, errors, toolPerformance] = await Promise.all([
+  const [performance, usage, handoffs, conversations, appointmentFunnel, uniqueVisitors, errors, providerReliability, toolPerformance] = await Promise.all([
     db.prepare(
       `WITH run_rows AS (
          SELECT agent_id,duration_ms,
@@ -82,6 +82,22 @@ export async function getClinicPhase10Analytics(
       "SELECT error_code AS errorCode,COUNT(*) AS total,MAX(occurred_at) AS lastSeen FROM agent_events WHERE tenant_id=? AND event_type='run.failed' AND occurred_at>=? AND occurred_at<? GROUP BY error_code ORDER BY total DESC LIMIT 100",
     ).bind(tenantId, period.start, period.end).all<{ errorCode: string | null; total: number; lastSeen: string }>(),
     db.prepare(
+      `SELECT json_extract(metadata_json,'$.providerId') AS providerId,
+        COUNT(*) AS attempts,
+        SUM(CASE WHEN event_type='provider.request.completed' THEN 1 ELSE 0 END) AS completed,
+        SUM(CASE WHEN event_type='provider.request.failed' THEN 1 ELSE 0 END) AS failed,
+        AVG(duration_ms) AS averageLatencyMs,
+        MAX(duration_ms) AS maxLatencyMs
+       FROM agent_events
+       WHERE tenant_id=? AND occurred_at>=? AND occurred_at<?
+         AND event_type IN ('provider.request.completed','provider.request.failed')
+       GROUP BY json_extract(metadata_json,'$.providerId')
+       ORDER BY attempts DESC LIMIT 50`,
+    ).bind(tenantId, period.start, period.end).all<{
+      providerId: string | null; attempts: number; completed: number; failed: number;
+      averageLatencyMs: number | null; maxLatencyMs: number | null;
+    }>(),
+    db.prepare(
       `SELECT agent_id AS agentId,json_extract(metadata_json,'$.toolId') AS toolId,
         COUNT(*) AS calls,
         SUM(CASE WHEN event_type='tool.completed' THEN 1 ELSE 0 END) AS completed,
@@ -109,6 +125,10 @@ export async function getClinicPhase10Analytics(
       ...row,
       successRate: row.runs ? row.completed / row.runs : null,
       failureRate: row.runs ? row.failed / row.runs : null,
+    })),
+    providerReliability: providerReliability.results.map((row) => Object.freeze({
+      ...row,
+      failureRate: row.attempts ? row.failed / row.attempts : null,
     })),
     toolPerformance: toolPerformance.results.map((row) => Object.freeze({
       ...row,
