@@ -52,6 +52,7 @@ Status: IN PROGRESS — source changes recorded; tests and operational verificat
 ## Source changes recorded in this work session
 - Public clinic chat: replaced unbounded JSON parsing with streamed 8 KiB body cap, JSON media-type check, strict UTF-8 decode, JSON object check and allowlist for the single message field.
 - Provider webhooks: replaced unbounded text reading with streamed 256 KiB body cap and strict UTF-8 decode before signature verification and JSON parsing.
+- Corrected the webhook Content-Length digit validation and WhatsApp recipient digit normalization.
 - Added this consolidated tracker and the safe backup/restore configuration template.
 
 ## Explicitly not done
