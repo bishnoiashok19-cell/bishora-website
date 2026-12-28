@@ -1,0 +1,70 @@
+# Phase 11 — Additional Business Agents Implementation Tracker
+
+Status: IN PROGRESS  
+Working branch: `feat/bishora-agent-app`  
+Safety: no changes to `main`; no production deployment; no production data or migrations.
+
+## Scope from the approved roadmap
+
+Phase 11 contains exactly these six deliverables:
+
+1. Sales Agent
+2. Real Estate Agent
+3. Restaurant Agent
+4. Ecommerce Agent
+5. Local Business Agent
+6. Custom Business Agent Builder
+
+## Source review and changes in this implementation slice
+
+| Deliverable | Before this slice | Change in this slice | Current truthful status |
+|---|---|---|---|
+| Sales Agent | Marketplace concept entry existed | No backend workflow claimed | Planned concept |
+| Real Estate Agent | Marketplace concept entry existed | No property inventory or booking integration claimed | Planned concept |
+| Restaurant Agent | Marketplace concept entry existed | No live reservation/order integration claimed | Planned concept |
+| Ecommerce Agent | Marketplace concept entry existed | No store/order API integration claimed | Planned concept |
+| Local Business Agent | No dedicated marketplace entry | Added a dedicated marketplace entry and capability/integration scope | Catalog entry added; runtime workflow remains |
+| Custom Business Agent Builder | No dedicated marketplace entry | Added a scoped builder entry with discovery, workflow, knowledge, permissions and approval capabilities | Catalog entry added; builder UI/backend remains |
+
+## Runtime contract update
+
+- Extended `AgentVertical` with `custom_business`.
+- Existing runtime verticals already include `sales`, `real_estate`, `restaurant`, `ecommerce` and `local_services`.
+- This is a type-level capability only; it does not register or activate agents.
+
+## Remaining implementation work
+
+### Shared platform work
+- Define versioned, validated configuration schemas for each vertical.
+- Add per-tenant agent assignment and enable/disable controls.
+- Define role-aware tool allowlists and explicit confirmation for external side effects.
+- Add tenant-scoped knowledge sources, retention and audit requirements.
+- Add safe human handoff and operational event contracts.
+- Add API routes and persistence adapters only after confirming the existing host architecture.
+- Add unit/integration tests using synthetic data.
+
+### Vertical-specific work
+- Sales: lead qualification fields, pipeline stages, CRM handoff and follow-up consent.
+- Real Estate: property inventory contract, verified availability, buyer criteria and site-visit request lifecycle.
+- Restaurant: menu/availability source, reservation request lifecycle and staff confirmation.
+- Ecommerce: verified customer/order lookup, order status, return eligibility and support handoff.
+- Local Business: business profile, service catalogue, service area, hours, lead capture and booking handoff.
+- Custom Builder: discovery form/schema, workflow designer contract, integration review, permission matrix, draft preview and explicit publish approval.
+
+## Release gates (not completed here)
+
+- No agent may be marked production-ready from a catalog entry alone.
+- No live customer data, external messaging, payments, order mutations, property commitments or reservations in demos.
+- Provider credentials remain server-side.
+- Tenant isolation, RBAC, consent, idempotency, audit and abuse controls must be tested.
+- Run the consolidated testing plan for all 12 phases later as directed; do not claim tests passed until executed and recorded.
+- Staging pilot and explicit owner approval are required before production activation.
+
+## Commits recorded for this slice
+
+- Marketplace entries for Local Business Agent and Custom Business Agent Builder: see commit history on this branch.
+- Runtime `custom_business` vertical type: see commit history on this branch.
+
+## Completion decision
+
+Phase 11 is **not complete**. This slice closes the missing catalogue/type-level foundation for all six roadmap entries, but the five vertical workflows and the custom builder still require implementation, integration, and consolidated verification.
