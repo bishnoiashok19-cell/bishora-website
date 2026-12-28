@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   businessAgentBlueprints,
+  createBusinessAgentDefinitions,
   buildVerticalInstruction,
   validateCustomAgentDraft,
 } from "../src/business-agents.js";
@@ -10,6 +11,17 @@ describe("Phase 11 business agent blueprints", () => {
     expect(Object.keys(businessAgentBlueprints).sort()).toEqual([
       "custom_business", "ecommerce", "local_services", "real_estate", "restaurant", "sales",
     ]);
+  });
+
+
+  it("exposes all six runtime definitions disabled with no executable tools", () => {
+    const definitions = createBusinessAgentDefinitions();
+    expect(definitions).toHaveLength(6);
+    for (const definition of definitions) {
+      expect(definition.enabled).toBe(false);
+      expect(definition.toolIds).toEqual([]);
+      expect(definition.allowedRoles.length).toBeGreaterThan(0);
+    }
   });
 
   it("requires human approval for consequential vertical actions", () => {
