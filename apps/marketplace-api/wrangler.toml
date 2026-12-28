@@ -18,3 +18,6 @@ DEMO_MESSAGE_LIMIT = "10"
 [[r2_buckets]]
 binding = "KNOWLEDGE_BUCKET"
 bucket_name = "bishora-customer-knowledge"
+
+[triggers]
+crons = ["0 * * * *"]
