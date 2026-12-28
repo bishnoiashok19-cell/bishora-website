@@ -411,3 +411,4 @@ export * from "./customer-workspace.js";
 
 export * from "./customer-workspace-service.js";
 export * from "./channels.js";
+export * from "./vertical-workflows.js";
