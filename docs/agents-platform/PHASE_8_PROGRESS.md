@@ -175,3 +175,10 @@ For the seven items in the owner's latest Phase 8 progress screenshot:
 - Existing runtime callers remain source-compatible because the quota port is optional. This is deliberately not considered connected until the actual Worker composition root injects the adapter.
 - Remaining wiring: add a private `MARKETPLACE_API` service binding to the real runtime host, read `BILLING_INTERNAL_TOKEN` from Worker secrets, instantiate `MarketplaceMessageQuotaClient`, inject it into `AgentTurnService`, and test quota exhaustion, provider failure/release, duplicate request and successful commit through the Worker boundary.
 - No host binding, secret, D1 migration, repository test, typecheck, build or deployment was performed in this pass. Monthly message quota remains **PARTIAL**, not complete.
+
+
+## Additional implementation — quota dashboard visibility and adapter tests (source only)
+
+- Customer billing overview now reads the current UTC month's message usage row and returns `usedMessages`, `reservedMessages`, `monthlyLimit`, `remainingMessages`, `periodStart` and `updatedAt`. The limit is derived from the subscription's effective plan entitlements. If no usage row exists yet, the API returns a zero-used view with the current plan limit.
+- Added `apps/agent-runtime/test/marketplace-quota.test.ts` covering private service-binding request routing/auth header, valid reservation response parsing, quota-denial fail-closed behavior, commit/release settlement, weak-secret rejection and settlement error propagation.
+- These are source/test additions only. They have not been executed. The runtime Worker host still needs the private service binding and secret injection, and the dashboard UI must consume the new `usage` object before this is considered a fully connected customer-facing usage dashboard.
