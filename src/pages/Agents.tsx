@@ -65,21 +65,21 @@ export default function Agents() {
           </div>
 
           <div className="mt-8 flex gap-2 overflow-x-auto pb-2" aria-label="Filter by category">
-            {(['All', ...agentCategories] as const).map((item) => <button key={item} type="button" onClick={() => setCategory(item)} aria-pressed={category === item} className={\`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition \${category === item ? 'border-brand-700 bg-brand-700 text-white' : 'border-ink-200 bg-white text-ink-700 hover:border-brand-300'}\`}>{item}</button>)}
+            {(['All', ...agentCategories] as const).map((item) => <button key={item} type="button" onClick={() => setCategory(item)} aria-pressed={category === item} className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition ${category === item ? 'border-brand-700 bg-brand-700 text-white' : 'border-ink-200 bg-white text-ink-700 hover:border-brand-300'}`}>{item}</button>)}
           </div>
 
           <div className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {filtered.map((agent) => <article key={agent.slug} className="flex flex-col rounded-3xl border border-ink-100 bg-white p-6 shadow-soft">
               <div className="flex items-start justify-between gap-3">
                 <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">{agent.category === 'Healthcare' ? <Stethoscope className="size-6" /> : <Bot className="size-6" />}</span>
-                <span className={\`rounded-full px-3 py-1 text-xs font-bold \${agent.status === 'pilot-planning' ? 'bg-brand-50 text-brand-800' : 'bg-ink-100 text-ink-600'}\`}>{agent.status === 'pilot-planning' ? 'First product · planning' : 'Coming later'}</span>
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${agent.status === 'pilot-planning' ? 'bg-brand-50 text-brand-800' : 'bg-ink-100 text-ink-600'}`}>{agent.status === 'pilot-planning' ? 'First product · planning' : 'Coming later'}</span>
               </div>
               <p className="mt-5 text-xs font-bold uppercase tracking-[0.15em] text-brand-700">{agent.category}</p>
               <h3 className="mt-2 text-xl font-bold text-ink-950">{agent.name}</h3>
               <p className="mt-3 flex-1 text-sm leading-6 text-ink-600">{agent.summary}</p>
               <p className="mt-4 text-xs text-ink-500">Best for: {agent.bestFor}</p>
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 pt-5">
-                <Link to={\`/agents/\${agent.slug}\`} className="inline-flex items-center gap-2 text-sm font-bold text-brand-700 hover:text-brand-900">View details <ArrowRight className="size-4" /></Link>
+                <Link to={`/agents/${agent.slug}`} className="inline-flex items-center gap-2 text-sm font-bold text-brand-700 hover:text-brand-900">View details <ArrowRight className="size-4" /></Link>
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink-600">
                   <input type="checkbox" checked={compare.includes(agent.slug)} onChange={() => toggleCompare(agent.slug)} disabled={!compare.includes(agent.slug) && compare.length >= 3} className="size-4 accent-brand-700" />
                   Compare
