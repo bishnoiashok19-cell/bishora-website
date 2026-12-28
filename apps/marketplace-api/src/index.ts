@@ -173,9 +173,17 @@ async function handle(request: Request, env: Env): Promise<Response> {
 }
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const response = await handle(request, env);
+    let response: Response;
+    try {
+      response = await handle(request, env);
+    } catch {
+      // Never return or log raw database/provider exceptions. They may include
+      // tenant data, SQL fragments or secret-bearing request details.
+      response = fail("INTERNAL_ERROR", "The service is temporarily unavailable. Please try again.", 500);
+    }
     const headers = new Headers(response.headers);
     for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
+    headers.set("x-content-type-options", "nosniff");
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
