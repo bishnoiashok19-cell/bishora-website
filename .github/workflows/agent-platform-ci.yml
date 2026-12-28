@@ -39,6 +39,13 @@ jobs:
           npm install
           npm run check
 
+      - name: Install and verify marketplace API billing
+        working-directory: apps/marketplace-api
+        run: |
+          npm install
+          npm run typecheck
+          npm test
+
       - name: Install and verify clinic API
         working-directory: apps/clinic-api
         run: |
