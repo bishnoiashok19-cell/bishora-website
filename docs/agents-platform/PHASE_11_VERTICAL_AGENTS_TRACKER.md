@@ -36,7 +36,7 @@ Phase 11 contains exactly these six deliverables:
 - Added Phase 11 test cases for six-vertical coverage, approval gates, prompt safety and builder input validation. Tests have been authored but not run.
 - Added Local Business Agent and Custom Business Agent Builder to the enquiry form options.
 - Updated the Marketplace API enquiry allowlist to accept those two planned slugs without enabling them as live demos.
-- The work remains a source-level foundation; no vertical agent is activated or production-connected.
+- Added D1 migration `0010_phase11_custom_agent_drafts.sql` for tenant-scoped, versioned drafts and draft audit records.\n- Added authenticated customer API endpoints to create, list, read, version-update and submit a custom-agent draft for review; all queries are tenant-scoped and role-gated.\n- Added D1 migration `0011_phase11_tenant_agent_toggle.sql` and strict tenant configuration updates for an enable preference and handoff/capability settings. The preference is stored but is not yet enforced by a live agent execution gateway.\n- Added runtime definitions for all six verticals, deliberately disabled with empty tool lists until reviewed integrations and activation exist.\n- The work remains a source-level/backend foundation; no vertical agent is activated or production-connected.
 
 ## Remaining implementation work
 
@@ -46,7 +46,7 @@ Phase 11 contains exactly these six deliverables:
 - Define role-aware tool allowlists and explicit confirmation for external side effects.
 - Add tenant-scoped knowledge sources, retention and audit requirements.
 - Add safe human handoff and operational event contracts.
-- Add API routes and persistence adapters only after confirming the existing host architecture.
+- Connect authenticated API routes and persistence adapters to the live agent runtime after confirming the host architecture.
 - Add unit/integration tests using synthetic data.
 
 ### Vertical-specific work
