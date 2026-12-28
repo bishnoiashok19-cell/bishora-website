@@ -24,6 +24,15 @@ async function persistStatus(env:WebhookEnv,channel:"email"|"whatsapp",eventId:s
  ]);
  return true;
 }
+async function readBoundedText(request: Request, maxBytes: number): Promise<string | null> {
+ const declared=request.headers.get("content-length");
+ if(declared!==null&&(!/^\\d+$/.test(declared.trim())||Number(declared)>maxBytes))return null;
+ if(!request.body)return null;
+ const reader=request.body.getReader(),chunks:Uint8Array[]=[];let total=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>maxBytes){await reader.cancel();return null;}chunks.push(value);}}catch{await reader.cancel().catch(()=>undefined);return null;}
+ const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ try{return new TextDecoder("utf-8",{fatal:true}).decode(bytes);}catch{return null;}
+}
 export async function handleProviderWebhook(request:Request,env:WebhookEnv):Promise<Response|null>{
  const url=new URL(request.url),path=url.pathname;
  if(path==="/api/webhooks/whatsapp"&&request.method==="GET"){
@@ -34,7 +43,8 @@ export async function handleProviderWebhook(request:Request,env:WebhookEnv):Prom
  const channel=path==="/api/webhooks/whatsapp"?"whatsapp":path==="/api/webhooks/email"?"email":null;
  if(!channel)return null;
  if(request.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
- const raw=await request.text();if(raw.length>256000)return json({error:"PAYLOAD_TOO_LARGE"},413);
+ const raw=await readBoundedText(request,256000);
+ if(raw===null)return json({error:"INVALID_OR_OVERSIZED_BODY"},413);
  if(channel==="whatsapp"){
   if(!await verifyHmacWebhook(raw,request.headers.get("x-hub-signature-256"),env.META_WEBHOOK_APP_SECRET))return json({error:"INVALID_SIGNATURE"},401);
   let body:any;try{body=JSON.parse(raw)}catch{return json({error:"INVALID_JSON"},400)}
