@@ -110,6 +110,23 @@ Documents are split into bounded overlapping chunks and stored under a tenant/do
 - This is an injectable runtime integration slice, not a live connection. The actual Worker host still needs a private service binding, server-only `BILLING_INTERNAL_TOKEN`, and adapter injection into the `AgentTurnService` composition root. Runtime token/cost records still land in the Clinic API D1 ledger, separate from Marketplace subscription entitlements and customer billing views. Do not treat quotas or customer billing usage as end-to-end until host wiring, migration and integration tests pass.
 - Human handoff records support tenant-scoped queue listing, staff assignment and priority. Notifications, SLA timers and staff UI remain outside this runtime package.
 
+## Phase 11 business vertical foundations
+
+`business-agents.ts` defines typed blueprints for Sales, Real Estate, Restaurant, E-commerce, Local Services and Custom Business agents. Each blueprint specifies bounded intake fields, tenant-approved knowledge requirements, read-only capabilities, approval-gated actions, default roles and activation requirements.
+
+`buildVerticalInstruction` assembles a safety-bounded vertical instruction. It explicitly prohibits invented prices, availability, property/menu/order status and booking confirmation; cross-tenant disclosure; and unapproved external side effects.
+
+`validateCustomAgentDraft` validates a custom agent draft against an allow-listed schema. It bounds list sizes and text lengths, validates allowed roles and data sensitivity, rejects unknown fields (including tenant/tool/publication settings), and rejects credential-like or sensitive-record field names. It creates a draft only; it does not persist, publish, activate or execute tools.
+
+The Marketplace enquiry form and API now accept the Local Business Agent and Custom Business Agent Builder slugs. These remain planned catalogue/enquiry types, not live demos.
+
+### Phase 11 limits
+
+- No production-ready Sales/Real Estate/Restaurant/E-commerce/Local Services workflow is claimed.
+- Domain APIs, repositories, authenticated tenant assignment, persisted configuration versions, knowledge integrations, CRM/store/property/reservation connectors, staff UI and external messaging still require implementation.
+- The custom builder is currently a source-level validation foundation, not a visual workflow editor or deploy pipeline.
+- Phase 11 test cases are authored but have not been executed. No typecheck, build, migration or deployment is claimed.
+
 ## Not yet production-ready
 
 No provider secrets, live model calls, production D1 migration, external action confirmation UI, atomic budget reservation, vector retrieval, notification channel or production deployment has been configured. The authored tests have not been run yet. Keep all runtime feature flags disabled in production until consolidated testing, authenticated host routes and operational controls are complete.
