@@ -259,6 +259,7 @@ export interface AgentRuntimeDependencies {
   /** Host callback must verify a user-approved confirmation bound to this session and tool. */
   readonly confirmExternalAction?: (toolId: string, session: AgentSession) => boolean;
   readonly onToolEvent?: (event: { toolId: string; outcome: "completed" | "failed"; durationMs: number; errorCode?: string }) => Promise<void>;
+  readonly onProviderEvent?: (event: { outcome: "completed" | "failed"; durationMs: number; errorCode?: string }) => Promise<void>;
 }
 
 export async function runAgent(
@@ -305,21 +306,31 @@ export async function runAgent(
     let toolRounds = 0;
     let toolExecutions = 0;
     while (toolRounds <= 4) {
-      response = await Promise.race([dependencies.model.generate({
-        modelKey: dependencies.modelKey,
-        messages,
-        maxOutputTokens: dependencies.maxOutputTokens ?? dependencies.config.maxOutputTokens,
-        timeoutMs,
-        ...(dependencies.temperature !== undefined ? { temperature: dependencies.temperature } : {}),
-        ...(availableTools.length ? { tools: availableTools } : {}),
-        signal: controller.signal,
-      }), new Promise<never>((_, reject) => {
-        controller.signal.addEventListener(
-          "abort",
-          () => reject(new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE")),
-          { once: true },
-        );
-      })]);
+      const providerStartedAt = Date.now();
+      try {
+        response = await Promise.race([dependencies.model.generate({
+          modelKey: dependencies.modelKey,
+          messages,
+          maxOutputTokens: dependencies.maxOutputTokens ?? dependencies.config.maxOutputTokens,
+          timeoutMs,
+          ...(dependencies.temperature !== undefined ? { temperature: dependencies.temperature } : {}),
+          ...(availableTools.length ? { tools: availableTools } : {}),
+          signal: controller.signal,
+        }), new Promise<never>((_, reject) => {
+          controller.signal.addEventListener(
+            "abort",
+            () => reject(new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE")),
+            { once: true },
+          );
+        })]);
+        await dependencies.onProviderEvent?.({ outcome: "completed", durationMs: Math.max(0, Date.now() - providerStartedAt) });
+      } catch (providerError) {
+        await dependencies.onProviderEvent?.({
+          outcome: "failed", durationMs: Math.max(0, Date.now() - providerStartedAt),
+          errorCode: providerError instanceof Error && "status" in providerError ? "PROVIDER_HTTP_ERROR" : providerError instanceof AgentRuntimeError ? providerError.code : "PROVIDER_REQUEST_ERROR",
+        });
+        throw providerError;
+      }
       if (controller.signal.aborted) throw new AgentRuntimeError("Model request timed out.", "MODEL_UNAVAILABLE");
       if (response.finishReason === "error") throw new AgentRuntimeError("Model provider returned an error.", "MODEL_UNAVAILABLE");
       if (response.usage) {
