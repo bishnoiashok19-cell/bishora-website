@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
@@ -14,13 +14,10 @@ import { HumanHandoffService } from "../../agent-runtime/src/human-handoff.js";
 type TestDb = Awaited<ReturnType<Miniflare["getD1Database"]>>;
 type TestEnv = { DB: D1Database; APP_ENV: string };
 
-const MIGRATION_SQL = [
-  readFileSync(new URL("../migrations/0001_initial.sql", import.meta.url), "utf8"),
-  readFileSync(new URL("../migrations/0002_harden_booking_guards.sql", import.meta.url), "utf8"),
-  readFileSync(new URL("../migrations/0003_identity_memberships_audit.sql", import.meta.url), "utf8"),
-  readFileSync(new URL("../migrations/0004_agent_runtime_persistence.sql", import.meta.url), "utf8"),
-  readFileSync(new URL("../migrations/0013_clinic_api_rate_limits.sql", import.meta.url), "utf8"),
-];
+const MIGRATION_SQL = readdirSync(new URL("../migrations/", import.meta.url))
+  .filter((file) => file.endsWith(".sql"))
+  .sort()
+  .map((file) => readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
 const SEED_SQL = readFileSync(new URL("../seed/demo.sql", import.meta.url), "utf8");
 
 const API_ORIGIN = "https://api.bishora.test";
