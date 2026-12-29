@@ -45,3 +45,16 @@ CREATE TABLE IF NOT EXISTS customer_calendar_sync_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_customer_calendar_sync_due
   ON customer_calendar_sync_jobs(status,next_attempt_at,created_at);
+
+CREATE TABLE IF NOT EXISTS customer_calendar_sync_events (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES customer_tenants(id) ON DELETE CASCADE,
+  reservation_id TEXT NOT NULL REFERENCES customer_restaurant_reservations(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK(provider IN ('google_calendar','microsoft_calendar')),
+  external_event_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE(tenant_id,reservation_id,provider)
+);
+CREATE INDEX IF NOT EXISTS idx_customer_calendar_sync_events_tenant
+  ON customer_calendar_sync_events(tenant_id,provider);
