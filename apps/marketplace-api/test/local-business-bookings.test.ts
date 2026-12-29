@@ -84,6 +84,24 @@ describe("Local Business booking route permissions", () => {
     expect(response?.status).toBe(400);
   });
 
+
+  it("rejects ambiguous status and reschedule requests before querying the database", async () => {
+    const response = await handleLocalBusinessBookingRoutes(
+      request("/api/customer/local-business/bookings/booking-a", "PATCH", {
+        status: "confirmed",
+        slotId: "slot-b",
+      }),
+      db,
+      { tenantId: "tenant-a", userId: "owner-a", role: "business_owner" },
+      true,
+      true,
+    );
+    expect(response?.status).toBe(400);
+    await expect(response?.json()).resolves.toMatchObject({
+      error: { code: "VALIDATION_ERROR" },
+    });
+  });
+
   it("rejects unsupported booking state changes before querying the database", async () => {
     const response = await handleLocalBusinessBookingRoutes(
       request("/api/customer/local-business/bookings/booking-a", "PATCH", {
