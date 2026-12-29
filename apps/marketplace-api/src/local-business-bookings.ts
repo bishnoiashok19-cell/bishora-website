@@ -97,8 +97,22 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
  const bookingMatch=path.match(/^\/api\/customer\/local-business\/bookings\/([A-Za-z0-9_-]{1,100})$/);
  if(bookingMatch&&method==="PATCH"){
   if(!canConfigure||!manager(p.role))return err("FORBIDDEN","Only workspace managers can confirm, reject or cancel bookings.",403);
-  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,status=str(b?.status,20);
-  if(!b||Object.keys(b).some(k=>k!=="status")||!["confirmed","rejected","cancelled"].includes(status))return err("VALIDATION_ERROR","Status must be confirmed, rejected or cancelled.",400);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,status=str(b?.status,20),targetSlotId=str(b?.slotId,100);
+  if(!b||Object.keys(b).some(k=>k!=="status"&&k!=="slotId")||(!targetSlotId&&!["confirmed","rejected","cancelled"].includes(status))||(targetSlotId&&status))return err("VALIDATION_ERROR","Provide either a valid status (confirmed, rejected or cancelled) or a target slotId to reschedule.",400);
+  if(targetSlotId){
+   const current=await db.prepare("SELECT id,slot_id AS slotId,status FROM customer_local_service_bookings WHERE tenant_id=? AND id=?").bind(p.tenantId,bookingMatch[1]).first<{id:string;slotId:string;status:string}>();
+   if(!current||![ "requested","confirmed" ].includes(current.status))return err("BOOKING_NOT_FOUND_OR_CLOSED","Only an active booking in this workspace can be rescheduled.",404);
+   if(current.slotId===targetSlotId)return err("SAME_BOOKING_SLOT","Choose a different booking slot to reschedule.",400);
+   const target=await db.prepare("SELECT id,capacity,status,starts_at AS startsAt FROM customer_local_service_booking_slots WHERE tenant_id=? AND id=?").bind(p.tenantId,targetSlotId).first<{id:string;capacity:number;status:string;startsAt:string}>();
+   if(!target||target.status!=="open"||Date.parse(target.startsAt)<=Date.now())return err("BOOKING_SLOT_UNAVAILABLE","The requested replacement slot is not available.",409);
+   const moved=await db.prepare("UPDATE customer_local_service_bookings SET slot_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND slot_id=? AND status IN ('requested','confirmed') AND (SELECT COUNT(*) FROM customer_local_service_bookings WHERE tenant_id=? AND slot_id=? AND status IN ('requested','confirmed')) < ? AND EXISTS(SELECT 1 FROM customer_local_service_booking_slots WHERE tenant_id=? AND id=? AND status='open' AND starts_at>?)").bind(targetSlotId,p.tenantId,bookingMatch[1],current.slotId,p.tenantId,targetSlotId,target.capacity,p.tenantId,targetSlotId,new Date().toISOString()).run();
+   if(!moved.meta.changes)return err("BOOKING_CAPACITY_EXCEEDED","The replacement slot is full or no longer available. Refresh the calendar.",409);
+   await db.batch([
+    db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"local_business.booking.rescheduled","local_service_booking",bookingMatch[1]),
+    ...(current.status==="confirmed"?[db.prepare("INSERT OR IGNORE INTO customer_local_business_calendar_sync_jobs(id,tenant_id,booking_id,event_key,event_type) VALUES(?,?,?,?,?)").bind(makeId(),p.tenantId,bookingMatch[1],bookingMatch[1]+":rescheduled","confirmed")]:[]),
+   ]);
+   return out({updated:true,rescheduled:true,bookingId:bookingMatch[1],slotId:targetSlotId,status:current.status,externalNotificationSent:false});
+  }
   const changed=await db.prepare("UPDATE customer_local_service_bookings SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status IN ('requested','confirmed') AND EXISTS(SELECT 1 FROM customer_local_service_booking_slots s WHERE s.tenant_id=customer_local_service_bookings.tenant_id AND s.id=customer_local_service_bookings.slot_id AND s.status='open')").bind(status,p.tenantId,bookingMatch[1]).run();
   if(!changed.meta.changes)return err("BOOKING_NOT_FOUND_OR_CLOSED","Booking was not found, its slot is unavailable, or it is already closed.",404);
   await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"local_business.booking.status_updated","local_service_booking",bookingMatch[1]).run();
