@@ -1,0 +1,153 @@
+type EcommerceEnv = {
+ DB:D1Database;
+ PROVIDER_TOKEN_ENCRYPTION_KEY?:string;
+ SHOPIFY_API_VERSION?:string;
+};
+type EcommercePrincipal={tenantId:string;userId:string;role:string};
+const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"}});
+const error=(code:string,message:string,status:number)=>json({error:{code,message}},status);
+const makeId=(prefix:string)=>prefix+"_"+crypto.randomUUID().replace(/-/g,"");
+const manager=(role:string)=>["business_owner","workspace_admin","manager"].includes(role);
+const enc=new TextEncoder(),dec=new TextDecoder();
+function toB64(v:Uint8Array){let s="";for(const b of v)s+=String.fromCharCode(b);return btoa(s)}
+function fromB64(v:string){const s=atob(v);return Uint8Array.from(s,c=>c.charCodeAt(0))}
+async function key(env:EcommerceEnv){const secret=env.PROVIDER_TOKEN_ENCRYPTION_KEY||"";if(secret.length<32)throw new Error("PROVIDER_ENCRYPTION_NOT_CONFIGURED");const digest=await crypto.subtle.digest("SHA-256",enc.encode(secret));return crypto.subtle.importKey("raw",digest,{name:"AES-GCM"},false,["encrypt","decrypt"])}
+async function encrypt(env:EcommerceEnv,value:string){const k=await key(env),iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},k,enc.encode(value));return "v1."+toB64(iv)+"."+toB64(new Uint8Array(cipher))}
+async function decrypt(env:EcommerceEnv,value:string){const p=value.split(".");if(p.length!==3||p[0]!=="v1")throw new Error("STORE_TOKEN_INVALID");const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromB64(p[1])},await key(env),fromB64(p[2]));return dec.decode(plain)}
+async function sha(value:string){return [...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(value)))].map(x=>x.toString(16).padStart(2,"0")).join("")}
+const clean=(v:unknown,max=200)=>typeof v==="string"?v.trim().slice(0,max):"";
+function validShop(value:string){return /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(value)}
+type Store={tenantId:string;shopDomain:string;encryptedAdminToken:string;apiVersion:string;status:string};
+async function storeFor(db:D1Database,tenantId:string){return db.prepare("SELECT tenant_id AS tenantId,shop_domain AS shopDomain,encrypted_admin_token AS encryptedAdminToken,api_version AS apiVersion,status FROM customer_ecommerce_store_connections WHERE tenant_id=? AND status='connected'").bind(tenantId).first<Store>()}
+async function shopify(env:EcommerceEnv,store:Store,query:string,variables:Record<string,unknown>){
+ const token=await decrypt(env,store.encryptedAdminToken);
+ const response=await fetch("https://"+store.shopDomain+"/admin/api/"+store.apiVersion+"/graphql.json",{method:"POST",headers:{"content-type":"application/json","x-shopify-access-token":token},body:JSON.stringify({query,variables})});
+ if(response.status===401||response.status===403)throw new Error("SHOPIFY_AUTH_FAILED");
+ if(response.status===429||response.status>=500)throw new Error("SHOPIFY_TEMPORARY_FAILURE");
+ if(!response.ok)throw new Error("SHOPIFY_REQUEST_REJECTED");
+ const body=await response.json() as {data?:Record<string,any>;errors?:Array<{message?:string}>};
+ if(body.errors?.length)throw new Error("SHOPIFY_GRAPHQL_ERROR");
+ return body.data||{};
+}
+function providerError(cause:unknown){const code=cause instanceof Error?cause.message:"";if(code==="PROVIDER_ENCRYPTION_NOT_CONFIGURED")return error("PROVIDER_ENCRYPTION_NOT_CONFIGURED","Set PROVIDER_TOKEN_ENCRYPTION_KEY (32+ characters) before connecting a store.",503);if(code==="SHOPIFY_AUTH_FAILED")return error("SHOPIFY_AUTH_FAILED","Shopify rejected the Admin API token. Reconnect the store with the required scopes.",502);if(code==="SHOPIFY_TEMPORARY_FAILURE")return error("SHOPIFY_TEMPORARY_FAILURE","Shopify is temporarily unavailable. Retry shortly.",503);return error("STORE_PROVIDER_ERROR","The connected store could not complete this request.",502)}
+function userErrors(value:any){const errors=Array.isArray(value?.userErrors)?value.userErrors:[];return errors.length?errors.map((x:any)=>String(x.message||"Provider rejected the action.")).slice(0,5):[]}
+const ORDER_QUERY=`query BishoraOrderLookup($query:String!){orders(first:10,query:$query,sortKey:PROCESSED_AT,reverse:true){nodes{id name email createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus currentTotalPriceSet{shopMoney{amount currencyCode}} fulfillments{status createdAt trackingInfo{company number url}} lineItems(first:50){nodes{id title sku quantity currentQuantity refundableQuantity originalUnitPriceSet{shopMoney{amount currencyCode}} fulfillmentLineItems(first:20){nodes{id quantity lineItem{id}}}}}}}}`;
+function orderView(order:any){return {id:order.id,name:order.name,createdAt:order.createdAt,cancelled:!!order.cancelledAt,financialStatus:order.displayFinancialStatus,fulfillmentStatus:order.displayFulfillmentStatus,total:order.currentTotalPriceSet?.shopMoney||null,tracking:(order.fulfillments||[]).flatMap((f:any)=>(f.trackingInfo||[]).map((t:any)=>({company:t.company||null,number:t.number||null,url:t.url||null,status:f.status||null}))),items:(order.lineItems?.nodes||[]).map((x:any)=>({id:x.id,title:x.title,sku:x.sku,quantity:x.quantity,currentQuantity:x.currentQuantity,refundableQuantity:x.refundableQuantity,unitPrice:x.originalUnitPriceSet?.shopMoney||null,returnableFulfillmentItems:(x.fulfillmentLineItems?.nodes||[]).filter((f:any)=>Number(f.quantity)>0).map((f:any)=>({id:f.id,quantity:f.quantity}))}))}}
+async function verifiedOrder(env:EcommerceEnv,store:Store,orderName:string,email:string){
+ const searchName=orderName.replace(/[^a-zA-Z0-9#_-]/g,"").slice(0,40),normalized=email.trim().toLowerCase();
+ if(!searchName||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized))throw new Error("ORDER_VERIFICATION_REQUIRED");
+ const data=await shopify(env,store,ORDER_QUERY,{query:"name:"+searchName+" email:"+normalized});
+ const nodes=data.orders?.nodes||[],order=nodes.find((x:any)=>String(x.name).toLowerCase()===searchName.toLowerCase()&&String(x.email||"").toLowerCase()===normalized);
+ if(!order)throw new Error("ORDER_NOT_FOUND_OR_VERIFICATION_FAILED");
+ return order;
+}
+function maskEmail(email:string){const [name,domain]=email.split("@");return (name.slice(0,1)+"***@"+domain)}
+async function audit(db:D1Database,p:EcommercePrincipal,action:string,type:string,resource:string){await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId("aud"),p.tenantId,p.userId,action,type,resource).run()}
+async function actionStart(db:D1Database,p:EcommercePrincipal,action:string,orderGid:string,keyValue:string){
+ const idempotency=clean(keyValue,160);if(idempotency.length<8)throw new Error("IDEMPOTENCY_KEY_REQUIRED");
+ const existing=await db.prepare("SELECT id,action,order_gid AS orderGid,status,result_json AS result FROM customer_ecommerce_action_log WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,idempotency).first<any>();
+ if(existing){if(existing.action!==action||existing.orderGid!==orderGid)throw new Error("IDEMPOTENCY_CONFLICT");return {id:existing.id,replay:existing}}
+ const id=makeId("eact");await db.prepare("INSERT INTO customer_ecommerce_action_log(id,tenant_id,action,order_gid,idempotency_key,status,created_by) VALUES(?,?,?,?,?,'started',?)").bind(id,p.tenantId,action,orderGid,idempotency,p.userId).run();return {id,replay:null}
+}
+async function actionFinish(db:D1Database,id:string,status:"succeeded"|"failed",result:unknown){await db.prepare("UPDATE customer_ecommerce_action_log SET status=?,result_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,JSON.stringify(result).slice(0,4000),id).run()}
+function knownFailure(cause:unknown){return cause instanceof Error?cause.message:""}
+export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:EcommercePrincipal,canRead:boolean,canConfigure:boolean):Promise<Response|null>{
+ const url=new URL(req.url),path=url.pathname,method=req.method;
+ if(path==="/api/customer/ecommerce/store"&&method==="GET"){
+  if(!canRead)return error("FORBIDDEN","Store settings access denied.",403);
+  const s=await storeFor(env.DB,p.tenantId);return json({store:s?{provider:"shopify",shopDomain:s.shopDomain,apiVersion:s.apiVersion,status:s.status}:null,provider:"shopify",requiresOwnerConfiguredAdminToken:true});
+ }
+ if(path==="/api/customer/ecommerce/store"&&method==="POST"){
+  if(!canConfigure||!manager(p.role))return error("FORBIDDEN","Only workspace managers can connect the store.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,domain=clean(b?.shopDomain,255).toLowerCase(),token=clean(b?.adminApiToken,1000),version=clean(b?.apiVersion,20)||env.SHOPIFY_API_VERSION||"2025-10";
+  if(!b||Object.keys(b).some(k=>!["shopDomain","adminApiToken","apiVersion"].includes(k))||!validShop(domain)||token.length<20||!/^[0-9]{4}-[0-9]{2}$/.test(version))return error("VALIDATION_ERROR","Provide a valid *.myshopify.com domain, Admin API token and API version.",400);
+  try{
+   const encrypted=await encrypt(env,token),probeStore:Store={tenantId:p.tenantId,shopDomain:domain,encryptedAdminToken:encrypted,apiVersion:version,status:"connected"};
+   const probe=await shopify(env,probeStore,"query BishoraShopProbe{shop{name myshopifyDomain}}",{});
+   if(!probe.shop?.myshopifyDomain)throw new Error("SHOPIFY_SHOP_VERIFICATION_FAILED");
+   await env.DB.prepare("INSERT INTO customer_ecommerce_store_connections(id,tenant_id,shop_domain,encrypted_admin_token,api_version,scopes,status,connected_by) VALUES(?,?,?,?,?,'read_orders,write_orders,read_returns,write_returns','connected',?) ON CONFLICT(tenant_id,provider) DO UPDATE SET shop_domain=excluded.shop_domain,encrypted_admin_token=excluded.encrypted_admin_token,api_version=excluded.api_version,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(makeId("estore"),p.tenantId,domain,encrypted,version,p.userId).run();
+   await audit(env.DB,p,"ecommerce.store.connected","ecommerce_store",domain);return json({connected:true,shopDomain:domain,provider:"shopify"});
+  }catch(cause){return providerError(cause)}
+ }
+ if(path==="/api/customer/ecommerce/store"&&method==="DELETE"){
+  if(!canConfigure||!manager(p.role))return error("FORBIDDEN","Only workspace managers can disconnect the store.",403);
+  await env.DB.prepare("UPDATE customer_ecommerce_store_connections SET status='disconnected',encrypted_admin_token='',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=?").bind(p.tenantId).run();await audit(env.DB,p,"ecommerce.store.disconnected","ecommerce_store",p.tenantId);return json({disconnected:true});
+ }
+ const store=await storeFor(env.DB,p.tenantId);
+ if(!store)return null;
+ if(path==="/api/customer/ecommerce/orders/lookup"&&method==="POST"){
+  if(!canRead)return error("FORBIDDEN","Order lookup access denied.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,name=clean(b?.orderName,50),email=clean(b?.email,180).toLowerCase();
+  if(!b||Object.keys(b).some(k=>!["orderName","email"].includes(k))||!name||!email)return error("VALIDATION_ERROR","Order name and customer email are required for verification.",400);
+  try{const order=await verifiedOrder(env,store,name,email);return json({order:orderView(order),verified:true,provider:"shopify",observedAt:new Date().toISOString()})}
+  catch(cause){if(knownFailure(cause)==="ORDER_NOT_FOUND_OR_VERIFICATION_FAILED")return error("ORDER_NOT_FOUND","No matching order was found for those verification details.",404);return providerError(cause)}
+ }
+ const cancel=path.match(/^\/api\/customer\/ecommerce\/orders\/([0-9A-Za-z_-]+)\/cancel$/);
+ if(cancel&&method==="POST"){
+  if(!canConfigure)return error("FORBIDDEN","Order cancellation requires an authenticated workspace action.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,name=clean(b?.orderName,50),email=clean(b?.email,180).toLowerCase(),keyValue=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  if(!b||Object.keys(b).some(k=>!["orderName","email","confirm","idempotencyKey"].includes(k))||b.confirm!==true)return error("EXPLICIT_CONFIRMATION_REQUIRED","Set confirm=true after the customer has explicitly requested cancellation.",400);
+  try{
+   const order=await verifiedOrder(env,store,name,email);if(order.id!==cancel[1])return error("ORDER_VERIFICATION_FAILED","Order verification did not match the requested order.",403);
+   if(order.cancelledAt||order.displayFulfillmentStatus!=="UNFULFILLED")return error("ORDER_NOT_CANCELLABLE","Only an unfulfilled, active order can be cancelled through this workflow.",409);
+   const action=await actionStart(env.DB,p,"order_cancel",order.id,keyValue);if(action.replay){let result={};try{result=JSON.parse(action.replay.result||"{}")}catch{}return json({cancelled:action.replay.status==="succeeded",replayed:true,result})}
+   try{const result=await shopify(env,store,`mutation BishoraCancel($orderId:ID!){orderCancel(orderId:$orderId,reason:CUSTOMER,notifyCustomer:true,refund:false,restock:true){job{id} userErrors{field message}}}`,{orderId:order.id});const errs=userErrors(result.orderCancel);if(errs.length)throw new Error("SHOPIFY_ACTION_REJECTED");await actionFinish(env.DB,action.id,"succeeded",{jobId:result.orderCancel?.job?.id||null});await audit(env.DB,p,"ecommerce.order.cancelled","shopify_order",order.id);return json({cancelled:true,provider:"shopify",jobId:result.orderCancel?.job?.id||null})}
+   catch(cause){await actionFinish(env.DB,action.id,"failed",{code:knownFailure(cause)});throw cause}
+  }catch(cause){const code=knownFailure(cause);if(code==="ORDER_NOT_CANCELLABLE")return error(code,"This order is already fulfilled, cancelled or cannot be cancelled automatically.",409);if(code==="ORDER_VERIFICATION_FAILED")return error(code,"Order identity verification failed.",403);if(code==="ORDER_NOT_FOUND_OR_VERIFICATION_FAILED")return error("ORDER_NOT_FOUND","No matching order was found.",404);return providerError(cause)}
+ }
+ if(path==="/api/customer/ecommerce/returns"&&method==="GET"){
+  if(!canRead)return error("FORBIDDEN","Return request access denied.",403);
+  const rows=await env.DB.prepare("SELECT id,order_name AS orderName,customer_email_masked AS customerEmail,reason,customer_note AS customerNote,line_items_json AS lineItems,status,external_return_gid AS externalReturnId,external_refund_gid AS externalRefundId,refund_amount AS refundAmount,refund_currency AS refundCurrency,created_at AS createdAt,reviewed_at AS reviewedAt FROM customer_ecommerce_return_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId).all();
+  return json({returns:rows.results.map((x:any)=>({...x,lineItems:(()=>{try{return JSON.parse(x.lineItems)}catch{return []}})()}))});
+ }
+ if(path==="/api/customer/ecommerce/returns"&&method==="POST"){
+  if(!canConfigure)return error("FORBIDDEN","Return request creation requires an authenticated workflow.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,name=clean(b?.orderName,50),email=clean(b?.email,180).toLowerCase(),reason=clean(b?.reason,80),note=clean(b?.customerNote,500),keyValue=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160),requested=Array.isArray(b?.lineItems)?b!.lineItems as any[]:[];
+  if(!b||Object.keys(b).some(k=>!["orderName","email","reason","customerNote","lineItems","idempotencyKey"].includes(k))||!name||!email||reason.length<3||requested.length<1||requested.length>20||keyValue.length<8)return error("VALIDATION_ERROR","Provide order verification, reason, 1–20 return line items and an idempotency key.",400);
+  try{
+   const order=await verifiedOrder(env,store,name,email);if(order.cancelledAt||order.displayFulfillmentStatus!=="FULFILLED")return error("RETURN_NOT_ELIGIBLE","Only fulfilled, active orders can enter the return workflow.",409);
+   const eligible:any[]=[];
+   for(const item of requested){const lineId=clean(item?.lineItemId,180),qty=Number(item?.quantity),line=(order.lineItems?.nodes||[]).find((x:any)=>x.id===lineId);if(!line||!Number.isInteger(qty)||qty<1||qty>Number(line.refundableQuantity||0))return error("RETURN_LINE_NOT_ELIGIBLE","A selected item or quantity is not eligible for return.",409);const fulfillment=(line.fulfillmentLineItems?.nodes||[]).find((x:any)=>Number(x.quantity)>=qty);if(!fulfillment)return error("RETURN_FULFILLMENT_NOT_FOUND","A fulfilled quantity could not be matched to Shopify's return record.",409);eligible.push({lineItemId:line.id,fulfillmentLineItemId:fulfillment.id,quantity:qty,title:line.title,unitPrice:line.originalUnitPriceSet?.shopMoney||null})}
+   const hash=await sha(email),masked=maskEmail(email),existing=await env.DB.prepare("SELECT id,order_gid AS orderGid,line_items_json AS lineItems,reason,status FROM customer_ecommerce_return_requests WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,keyValue).first<any>();
+   if(existing){if(existing.orderGid!==order.id||existing.reason!==reason||existing.lineItems!==JSON.stringify(eligible))return error("IDEMPOTENCY_CONFLICT","This idempotency key was used for a different return request.",409);return json({created:false,returnId:existing.id,status:existing.status},200)}
+   const returnId=makeId("eret");
+   await env.DB.prepare("INSERT INTO customer_ecommerce_return_requests(id,tenant_id,order_gid,order_name,customer_email_hash,customer_email_masked,line_items_json,reason,customer_note,idempotency_key,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(returnId,p.tenantId,order.id,order.name,hash,masked,JSON.stringify(eligible),reason,note,keyValue,p.userId).run();
+   await audit(env.DB,p,"ecommerce.return.requested","ecommerce_return",returnId);return json({created:true,returnId,status:"requested",staffApprovalRequired:true,externalActionTaken:false},201);
+  }catch(cause){if(knownFailure(cause)==="ORDER_NOT_FOUND_OR_VERIFICATION_FAILED")return error("ORDER_NOT_FOUND","No matching order was found for those verification details.",404);return providerError(cause)}
+ }
+ const review=path.match(/^\/api\/customer\/ecommerce\/returns\/([A-Za-z0-9_-]+)$/);
+ if(review&&method==="PATCH"){
+  if(!canConfigure||!manager(p.role))return error("FORBIDDEN","Only workspace managers can approve or reject returns.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,status=clean(b?.status,20);
+  if(!b||Object.keys(b).some(k=>k!=="status")||!["approved","rejected"].includes(status))return error("VALIDATION_ERROR","Return status must be approved or rejected.",400);
+  const changed=await env.DB.prepare("UPDATE customer_ecommerce_return_requests SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='requested'").bind(status,p.userId,p.tenantId,review[1]).run();
+  if(!changed.meta.changes)return error("RETURN_NOT_FOUND_OR_REVIEWED","Return request was not found or already reviewed.",404);
+  await audit(env.DB,p,"ecommerce.return."+status,"ecommerce_return",review[1]);return json({updated:true,status});
+ }
+ const submit=path.match(/^\/api\/customer\/ecommerce\/returns\/([A-Za-z0-9_-]+)\/submit$/);
+ if(submit&&method==="POST"){
+  if(!canConfigure||!manager(p.role))return error("FORBIDDEN","Only workspace managers can submit approved returns to Shopify.",403);
+  const row=await env.DB.prepare("SELECT id,order_gid AS orderGid,line_items_json AS lineItems,status FROM customer_ecommerce_return_requests WHERE tenant_id=? AND id=?").bind(p.tenantId,submit[1]).first<any>();
+  if(!row)return error("RETURN_NOT_FOUND","Return request not found.",404);if(row.status==="submitted_to_store"||row.status==="refunded")return json({submitted:true,replayed:true,externalReturnId:row.externalReturnId||null});
+  if(row.status!=="approved")return error("RETURN_NOT_APPROVED","A manager must approve this return before submitting it to Shopify.",409);
+  try{const items=JSON.parse(row.lineItems) as any[],result=await shopify(env,store,`mutation BishoraReturnCreate($input:ReturnInput!){returnCreate(returnInput:$input){return{id status} userErrors{field message}}}`,{input:{orderId:row.orderGid,returnLineItems:items.map(x=>({fulfillmentLineItemId:x.fulfillmentLineItemId,quantity:x.quantity,returnReason:"OTHER",customerNote:"BISHORA approved return: "+x.title}))}});const errs=userErrors(result.returnCreate);if(errs.length||!result.returnCreate?.return?.id)throw new Error("SHOPIFY_ACTION_REJECTED");await env.DB.prepare("UPDATE customer_ecommerce_return_requests SET status='submitted_to_store',external_return_gid=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='approved'").bind(result.returnCreate.return.id,p.tenantId,row.id).run();await audit(env.DB,p,"ecommerce.return.submitted","ecommerce_return",row.id);return json({submitted:true,externalReturnId:result.returnCreate.return.id,status:result.returnCreate.return.status})}catch(cause){return providerError(cause)}
+ }
+ const refund=path.match(/^\/api\/customer\/ecommerce\/returns\/([A-Za-z0-9_-]+)\/refund$/);
+ if(refund&&method==="POST"){
+  if(!canConfigure||!manager(p.role))return error("FORBIDDEN","Only workspace managers can issue refunds.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,keyValue=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  const row=await env.DB.prepare("SELECT id,order_gid AS orderGid,line_items_json AS lineItems,status,external_refund_gid AS externalRefundId FROM customer_ecommerce_return_requests WHERE tenant_id=? AND id=?").bind(p.tenantId,refund[1]).first<any>();
+  if(!row)return error("RETURN_NOT_FOUND","Return request not found.",404);if(row.status==="refunded")return json({refunded:true,replayed:true,externalRefundId:row.externalRefundId});
+  if(row.status!=="submitted_to_store")return error("RETURN_NOT_SUBMITTED","Submit the approved return to Shopify before issuing a refund.",409);
+  try{
+   const action=await actionStart(env.DB,p,"refund_create",row.orderGid,keyValue);if(action.replay){let result:any={};try{result=JSON.parse(action.replay.result||"{}")}catch{}return json({refunded:action.replay.status==="succeeded",replayed:true,...result})}
+   const items=JSON.parse(row.lineItems) as any[],amount=items.reduce((sum,x)=>sum+Number(x.unitPrice?.amount||0)*Number(x.quantity),0),currency=items[0]?.unitPrice?.currencyCode;
+   if(!Number.isFinite(amount)||amount<=0||!currency||items.some(x=>x.unitPrice?.currencyCode!==currency))throw new Error("REFUND_AMOUNT_UNAVAILABLE");
+   const result=await shopify(env,store,`mutation BishoraRefund($input:RefundInput!){refundCreate(input:$input){refund{id} userErrors{field message}}}`,{input:{orderId:row.orderGid,notify:true,note:"BISHORA approved return refund",refundLineItems:items.map(x=>({lineItemId:x.lineItemId,quantity:x.quantity,restockType:"RETURN"})),transactions:[{amount:amount.toFixed(2),kind:"REFUND",gateway:"manual"}]}});
+   const errs=userErrors(result.refundCreate);if(errs.length||!result.refundCreate?.refund?.id)throw new Error("SHOPIFY_ACTION_REJECTED");
+   await env.DB.prepare("UPDATE customer_ecommerce_return_requests SET status='refunded',external_refund_gid=?,refund_amount=?,refund_currency=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='submitted_to_store'").bind(result.refundCreate.refund.id,amount.toFixed(2),currency,p.tenantId,row.id).run();
+   await actionFinish(env.DB,action.id,"succeeded",{refundId:result.refundCreate.refund.id,amount:amount.toFixed(2),currency});await audit(env.DB,p,"ecommerce.refund.created","ecommerce_return",row.id);return json({refunded:true,refundId:result.refundCreate.refund.id,amount:amount.toFixed(2),currency});
+  }catch(cause){return providerError(cause)}
+ }
+ return null;
+}
