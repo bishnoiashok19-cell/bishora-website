@@ -25,6 +25,7 @@ interface Env {
   MICROSOFT_OAUTH_CLIENT_ID?: string;
   MICROSOFT_OAUTH_CLIENT_SECRET?: string;
   MICROSOFT_OAUTH_REDIRECT_URI?: string;
+  SHOPIFY_API_VERSION?: string;
 }
 type JsonRecord = Record<string, unknown>;
 const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
