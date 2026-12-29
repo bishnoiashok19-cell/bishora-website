@@ -44,7 +44,8 @@ export async function handleEcommercePlatformAdapters(req:Request,env:AdapterEnv
    const probe=provider==="magento"?await call(env,candidate,"store/storeConfigs"):provider==="bigcommerce"?await call(env,candidate,"catalog/products?limit=1"):await call(env,candidate,"health");
    if(probe===null||probe===undefined)throw new Error("ADAPTER_REQUEST_REJECTED");
    await env.DB.prepare("INSERT INTO customer_ecommerce_adapter_connections(id,tenant_id,provider,base_url,encrypted_credentials,status,connected_by) VALUES(?,?,?,?,?,'connected',?) ON CONFLICT(tenant_id,provider) DO UPDATE SET base_url=excluded.base_url,encrypted_credentials=excluded.encrypted_credentials,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(id("eadapter"),p.tenantId,provider,baseUrl,candidate.encryptedCredentials,p.userId).run();
-   await audit(env,p,"ecommerce.adapter.connected",provider);\n   return out({connected:true,provider,baseUrl},201);
+   await audit(env,p,"ecommerce.adapter.connected",provider);
+   return out({connected:true,provider,baseUrl},201);
   }catch(cause){return providerError(cause)}
  }
  if(connection&&method==="DELETE"){
