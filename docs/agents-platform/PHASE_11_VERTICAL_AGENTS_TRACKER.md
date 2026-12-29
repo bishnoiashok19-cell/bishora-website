@@ -122,6 +122,9 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - Added `apps/marketplace-api/src/vertical-workflow-store.ts` with D1-backed request persistence, deterministic handoff persistence and audit-event persistence for the five non-clinic business verticals.
 - Added migration `0013_phase11_agent_workflow_handoffs.sql` with tenant-scoped idempotency keys and a durable handoff table linked to each vertical request. The migration is source-only and has not been applied to a database.
 - Added authenticated `POST /api/customer/agent-workflows/:agentSlug/requests` for Sales, Real Estate, Restaurant, E-commerce and Local Business. It requires an assigned active agent, explicit tenant enablement, handoff enabled, a workspace role allowed to configure agents, bounded request fields and an idempotency key.
+- Connected Clinic AI's model runtime to a single read-only `clinic_lookup_open_appointment_slots` tool. It queries only open slots belonging to the verified clinic tenant and active doctors/services, uses the clinic timezone for date boundaries, and returns no patient data.
+- Clinic AI tool execution is enabled only for that read-only lookup; external actions remain disabled. The assistant is instructed to never claim a booking, reservation or confirmation from an availability lookup.
+- Added Clinic AI availability tests for timezone conversion, invalid dates, bounded filters and rejection of unknown/credential-like fields.
 - The new request route persists the request and staff handoff in D1 and records an audit event. It performs no external action and does not claim to create a CRM lead, confirm property availability, reserve a table, mutate an order or book a local service.
 - The request workflow's knowledge adapter deliberately returns no text until the uploaded-document parsing/indexing pipeline exists; it must not invent business facts.
 - Extended the audit metadata allowlist to retain only safe vertical handoff metadata (`vertical`, `requestId`, `requestStatus`).
@@ -134,14 +137,14 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 
 - The shared workflow service is now wired to the authenticated Marketplace customer workspace for structured request intake across five business verticals. It is not yet wired into the production model-turn composition root, and Clinic AI still needs a safe appointment-repository adapter/approval path.
 - Concrete tenant-owned read adapters and persistence adapters are still required for each vertical.
-- Clinic appointment scheduling must be wired to the existing Clinic API appointment repository; the shared request queue is not a replacement for appointment booking.
+- Clinic AI can now look up open appointment slots, but actual appointment creation, cancellation or rescheduling still requires a separate staff-approved repository/action path. The read-only lookup is not a booking integration.
 - Sales CRM connection, lead sync and follow-up remain excluded and belong to Phase 11 item 5.
 - Real Estate property inventory and viewing calendar provider connections remain pending.
 - Restaurant authoritative menu, table availability and reservation provider connections remain pending.
 - E-commerce verified customer/order lookup and store order/return provider connections remain pending.
 - Local Business service catalogue, staff availability and booking calendar connections remain pending.
 - Provider credentials, per-tenant connection ownership/scopes/rotation, runtime enable enforcement, staff dashboard assignment/notifications and end-to-end verification remain pending.
-- Earlier full-repository CI run `52324110666` passed before the Marketplace route wiring. A subsequent CI run exposed and corrected an invalid route-regex escape; the latest CI run for the corrected Marketplace route is pending. The six agent definitions remain disabled in the runtime catalogue; Marketplace request intake is gated by each tenant's active assignment, enable preference and handoff setting. Migrations `0013` (Marketplace) and `0016` (Clinic API) are source-only and have not been applied; no production database was touched and no deployment was made.
+- Full GitHub Actions run `52442266588` passed after the Marketplace workflow route and D1 adapters were added. The newer run `52442406171` is verifying the Clinic AI availability tool and its tests. The six agent definitions remain disabled in the runtime catalogue; Marketplace request intake is gated by each tenant's active assignment, enable preference and handoff setting. Migrations `0013` (Marketplace) and `0016` (Clinic API) are source-only and have not been applied; no production database was touched and no deployment was made.
 
 ### Current truthful status
 
