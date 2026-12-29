@@ -52,3 +52,17 @@ export async function sendDemoIntent(session: DemoSession, intent: string): Prom
 export async function submitAgentEnquiry(payload: EnquiryPayload): Promise<{ accepted: boolean; enquiryId: string; message: string }> {
   return post('/api/public/agent-enquiries', payload);
 }
+
+
+export type PublicEcommerceChatSession = {
+  sessionId: string;
+  token: string;
+  tenantName: string;
+  expiresAt: string;
+};
+export async function createPublicEcommerceChatSession(tenantId: string): Promise<PublicEcommerceChatSession> {
+  return post('/api/public/ecommerce/chat/sessions', { tenantId });
+}
+export async function sendPublicEcommerceChatMessage(session: PublicEcommerceChatSession, message: string): Promise<{ answer: string; handoffRequired: boolean; remainingMessages: number }> {
+  return post('/api/public/ecommerce/chat/messages', { sessionId: session.sessionId, token: session.token, message });
+}
