@@ -256,3 +256,6 @@ Magento uses the Magento REST `/rest/V1` contract. BigCommerce uses the v2/v3 RE
 Verified Shopify and WooCommerce webhook inbox events are processed by the scheduled worker into tenant-scoped order snapshots. Cancellation events enqueue customer notifications into the existing email/WhatsApp outbox. Processing retries are bounded (8 attempts) and retain only a safe error code. The scheduled worker then delivers queued notifications when the relevant provider configuration is available.
 
 These are source-code implementations only. Apply migration 0022, configure owner-controlled secrets, connect real stores and verify the custom adapter contract during the consolidated test/approval window. No live store, refund, notification or production database action is performed by these source changes.
+
+
+The public storefront-facing React chat page is available at `/store-support/{tenantId}`. It starts a secure session against the public chat API and keeps the session token in page memory; mount/link this route using the active tenant ID supplied by the workspace/store setup. The page does not expose provider credentials or perform direct order mutations.
