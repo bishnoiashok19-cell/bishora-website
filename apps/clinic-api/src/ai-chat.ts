@@ -72,19 +72,20 @@ function createClinicSlotLookupTool(db: D1Database, timezone: string): ToolDefin
     execute: async (context, input, signal) => {
       if (signal.aborted) throw new Error("LOOKUP_CANCELLED");
       if (!isSlotLookupInput(input)) throw new Error("LOOKUP_INPUT_INVALID");
-      const date = input.date as string;
+      const record = input as { readonly date: string; readonly serviceName?: string; readonly doctorName?: string };
+      const date = record.date;
       const start = localMidnightToUtc(date, timezone);
       const end = localMidnightToUtc(nextIsoDate(date), timezone);
       if (!start || !end || end <= start) throw new Error("LOOKUP_DATE_INVALID");
       const clauses = ["s.tenant_id = ?", "s.status = 'open'", "s.starts_at >= ?", "s.starts_at < ?", "d.active = 1", "sv.active = 1"];
       const bindings: Array<string | number> = [context.tenantId, start.toISOString(), end.toISOString()];
-      if (typeof input.serviceName === "string" && input.serviceName.trim()) {
+      if (typeof record.serviceName === "string" && record.serviceName.trim()) {
         clauses.push("LOWER(sv.name) LIKE ?");
-        bindings.push("%" + input.serviceName.trim().toLowerCase() + "%");
+        bindings.push("%" + record.serviceName.trim().toLowerCase() + "%");
       }
-      if (typeof input.doctorName === "string" && input.doctorName.trim()) {
+      if (typeof record.doctorName === "string" && record.doctorName.trim()) {
         clauses.push("LOWER(d.name) LIKE ?");
-        bindings.push("%" + input.doctorName.trim().toLowerCase() + "%");
+        bindings.push("%" + record.doctorName.trim().toLowerCase() + "%");
       }
       const sql = "SELECT s.starts_at AS startsAt, s.ends_at AS endsAt, d.name AS doctorName, sv.name AS serviceName " +
         "FROM appointment_slots s " +
