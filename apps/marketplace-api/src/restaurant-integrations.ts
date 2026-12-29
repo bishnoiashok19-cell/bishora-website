@@ -163,7 +163,7 @@ export async function processRestaurantIntegrations(env:IntegrationEnv,limit=20)
  }
  const jobs=await env.DB.prepare("SELECT id,tenant_id AS tenantId,reservation_id AS reservationId,event_type AS eventType,attempts FROM customer_calendar_sync_jobs WHERE ((status IN ('queued','failed') AND attempts<8) OR status='blocked') AND next_attempt_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') ORDER BY created_at LIMIT ?").bind(Math.min(Math.max(limit,1),50)).all<{id:string;tenantId:string;reservationId:string;eventType:"confirmed"|"cancelled";attempts:number}>();
  for(const job of jobs.results){
-  const claim=await env.DB.prepare("UPDATE customer_calendar_sync_jobs SET status='processing',attempts=attempts+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('queued','failed') RETURNING attempts").bind(job.id).first<{attempts:number}>();
+  const claim=await env.DB.prepare("UPDATE customer_calendar_sync_jobs SET status='processing',attempts=CASE WHEN status='blocked' THEN attempts ELSE attempts+1 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('queued','failed','blocked') RETURNING attempts").bind(job.id).first<{attempts:number}>();
   if(!claim)continue;
   try{
    const reservation=await env.DB.prepare("SELECT r.id,r.guest_name AS guestName,r.contact,r.party_size AS partySize,r.notes,r.status,s.label AS slotLabel,s.starts_at AS startsAt,s.ends_at AS endsAt,t.timezone FROM customer_restaurant_reservations r JOIN customer_restaurant_reservation_slots s ON s.tenant_id=r.tenant_id AND s.id=r.slot_id JOIN customer_tenants t ON t.id=r.tenant_id WHERE r.tenant_id=? AND r.id=?").bind(job.tenantId,job.reservationId).first<Record<string,any>>();
