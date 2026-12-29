@@ -199,3 +199,19 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - Clinic appointment creation/confirmation remains pending a staff-approved repository/action path.
 - Sales CRM synchronization and follow-up remain excluded from item 4 and stay in item 5.
 - Runtime model-turn gateway enforcement, full staff assignment/notification/escalation, tenant-isolation integration tests, migration verification and consolidated Phase 12 tests remain pending.
+
+
+## Real Estate Viewing Planner — implementation update (2026-12-29)
+
+### Implemented on `feat/bishora-agent-app`
+- Added tenant-scoped D1 schema for internal viewing slots and viewing requests.
+- Added authenticated workspace APIs to create/list viewing slots, block/complete slots, create idempotent viewing requests, and approve/reject/cancel requests.
+- Added overlap protection for assigned staff, slot capacity checks, tenant-scoped reads/writes, role-gated approvals, bounded input validation and audit events.
+- Added Customer Workspace UI for slot creation, calendar listing, request submission and staff approval queue.
+- Added tests for viewing interval validation (future start, positive duration, maximum four hours, malformed/past/reversed intervals).
+- Viewing planner is an internal tenant calendar. External Google/Outlook calendar sync, notifications and public visitor booking are not claimed or enabled.
+
+### Verification status
+- GitHub Actions run is pending at the time this entry was written. Do not mark this item CI-passed until the run completes successfully.
+- Migration `0015_phase11_real_estate_viewing_planner.sql` is source-only and has not been applied to any database.
+- No production database migration, deployment, or `main` branch change was made.
