@@ -66,3 +66,16 @@ export async function createPublicEcommerceChatSession(tenantId: string): Promis
 export async function sendPublicEcommerceChatMessage(session: PublicEcommerceChatSession, message: string): Promise<{ answer: string; handoffRequired: boolean; remainingMessages: number }> {
   return post('/api/public/ecommerce/chat/messages', { sessionId: session.sessionId, token: session.token, message });
 }
+
+export type PublicLocalBusinessChatSession = {
+  sessionId: string;
+  token: string;
+  tenantName: string;
+  expiresAt: string;
+};
+export async function createPublicLocalBusinessChatSession(tenantId: string): Promise<PublicLocalBusinessChatSession> {
+  return post('/api/public/local-business/chat/sessions', { tenantId });
+}
+export async function sendPublicLocalBusinessChatMessage(session: PublicLocalBusinessChatSession, message: string): Promise<{ answer: string; handoffRequired: boolean; remainingMessages: number }> {
+  return post('/api/public/local-business/chat/messages', { sessionId: session.sessionId, token: session.token, message });
+}
