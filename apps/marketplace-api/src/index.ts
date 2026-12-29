@@ -2,6 +2,7 @@ import { handleCustomerWorkspace } from "./customer-workspace.js";
 import { handlePlatformAdmin } from "./platform-admin.js";
 import { handleBilling, handleInternalBillingUsage, processBillingLifecycle } from "./billing.js";
 import { handleRestaurantOAuthCallback, processRestaurantIntegrations } from "./restaurant-integrations.js";
+import { processEcommerceNotifications } from "./ecommerce-integrations.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -298,6 +299,7 @@ export default {
     await processBillingLifecycle(env);
     // Deliver tenant-scoped restaurant notifications and calendar sync jobs through provider adapters.
     await processRestaurantIntegrations(env, 20);
+    await processEcommerceNotifications(env, 20);
     await env.DB.prepare("DELETE FROM customer_provider_oauth_states WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') OR consumed_at IS NOT NULL").run();
     // Keep operational telemetry bounded; do not retain free-form request or customer content.
     await env.DB.prepare("DELETE FROM platform_operational_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
