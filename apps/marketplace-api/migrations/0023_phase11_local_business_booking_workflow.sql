@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS customer_local_service_bookings (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES customer_tenants(id) ON DELETE CASCADE,
   slot_id TEXT NOT NULL REFERENCES customer_local_service_booking_slots(id) ON DELETE CASCADE,
-  created_by TEXT NOT NULL REFERENCES customer_users(id),
+  -- Public AI chat can create pending requests without a signed-in customer user.
+  -- Staff approval and audit actor are recorded separately.
+  created_by TEXT REFERENCES customer_users(id),
   customer_name TEXT NOT NULL CHECK(length(customer_name) BETWEEN 2 AND 120),
   contact TEXT NOT NULL CHECK(length(contact) BETWEEN 5 AND 160),
   notes TEXT NOT NULL DEFAULT '',
