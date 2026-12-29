@@ -127,3 +127,17 @@ This section supersedes any broader completion wording above. It distinguishes s
 ### No-go items
 
 Do not mark E-commerce Agent as fully operational or enable public write actions until public chat/model runtime, tool authorization, WooCommerce return/refund parity, webhook event processing, provider credentials, migrations and consolidated tests are complete.
+
+
+## Superseding addendum — WooCommerce return/refund and webhook source
+
+- WooCommerce return intake with live order ownership verification: source implemented.
+- WooCommerce return list and status filtering: source implemented.
+- Manager approval/rejection: source implemented.
+- Manager-only WooCommerce refund mutation after approval, with idempotency records: source implemented.
+- WooCommerce webhook secret encrypted per store: source implemented.
+- Signed WooCommerce webhook intake for order created/updated/deleted: source implemented.
+- WooCommerce webhook processing into order read models and customer notifications: pending.
+- Public E-commerce customer chat and model runtime composition: pending.
+- Magento/BigCommerce/custom adapters: pending.
+- Migrations 0019–0021 and consolidated testing: pending; do not apply or test until the owner-requested combined verification window.
