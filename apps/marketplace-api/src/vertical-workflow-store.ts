@@ -1,4 +1,5 @@
 import { VerticalAgentWorkflowService, type VerticalRequestCommand, type VerticalRequestPort, type WorkflowKnowledgePort, type WorkflowHandoffPort, type WorkflowEventPort } from "../../agent-runtime/src/vertical-workflows.js";
+import { createD1TenantCatalogReadAdapters } from "./vertical-catalog.js";
 
 type WorkflowDb = D1Database;
 
@@ -68,6 +69,7 @@ export function createMarketplaceVerticalWorkflowService(db: WorkflowDb): Vertic
     knowledge: new TenantKnowledgePort(),
     handoffs: new D1WorkflowHandoffPort(db),
     events: new D1WorkflowEventPort(db),
+    readAdapters: createD1TenantCatalogReadAdapters(db),
     createId: (prefix) => `${prefix}_${crypto.randomUUID().replace(/-/g, "")}`,
   });
 }
