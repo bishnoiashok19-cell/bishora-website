@@ -40,9 +40,9 @@ async function verifyShopifyScopes(shopDomain:string,adminToken:string){
  return required;
 }
 async function queueNotifications(env:EcommerceEnv,tenantId:string,eventKey:string,eventType:string,emailCipher:string|null,phoneCipher:string|null,payload:Record<string,string>){
- const serialised=JSON.stringify(payload).slice(0,3000);
- if(emailCipher)await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_notification_outbox(id,tenant_id,event_key,event_type,channel,encrypted_recipient,payload_json) VALUES(?,?,?,?, 'email',?,?)").bind(makeId("enot"),tenantId,eventKey,eventType,emailCipher,serialised).run();
- if(phoneCipher)await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_notification_outbox(id,tenant_id,event_key,event_type,channel,encrypted_recipient,payload_json) VALUES(?,?,?,?, 'whatsapp',?,?)").bind(makeId("enot"),tenantId,eventKey,eventType,phoneCipher,serialised).run();
+ const serialised=JSON.stringify(payload).slice(0,3000),uniqueEventKey=eventKey+":"+eventType;
+ if(emailCipher)await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_notification_outbox(id,tenant_id,event_key,event_type,channel,encrypted_recipient,payload_json) VALUES(?,?,?,?, 'email',?,?)").bind(makeId("enot"),tenantId,uniqueEventKey,eventType,emailCipher,serialised).run();
+ if(phoneCipher)await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_notification_outbox(id,tenant_id,event_key,event_type,channel,encrypted_recipient,payload_json) VALUES(?,?,?,?, 'whatsapp',?,?)").bind(makeId("enot"),tenantId,uniqueEventKey,eventType,phoneCipher,serialised).run();
 }
 async function deliverEcommerceNotification(env:EcommerceEnv,item:any){
  const recipient=await decrypt(env,item.encryptedRecipient),payload=JSON.parse(item.payloadJson||"{}") as Record<string,string>;
