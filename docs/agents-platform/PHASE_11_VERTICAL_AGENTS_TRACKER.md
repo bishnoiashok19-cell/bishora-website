@@ -232,10 +232,14 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
   - `POST /api/public/local-business/chat/messages`
 - Added website route `/book/:tenantId` and the Local Business public booking chat page.
 - Added booking interval validation tests and documented the setup and release boundary in the Marketplace API README.
+- Added migration `0024_phase11_local_business_notifications_calendar.sql` for durable local-business notification outbox and Google/Outlook calendar sync jobs.
+- Wired booking request/approval/rejection/cancellation events into the business-contact email/WhatsApp outbox and confirmed/cancelled events into the tenant calendar-sync queue.
+- Extended the existing scheduled provider worker to process local-business notifications and Google/Outlook events with bounded retries, idempotent external event mapping and blocked-job recovery after OAuth connection.
 
 ### Important boundaries / not yet complete
 - Migration 0023 is source-only and has not been applied to local, staging or production D1.
 - No deployment or live provider connection was performed.
+- Email/WhatsApp delivery and Google/Outlook sync are source-wired to the existing provider worker, but require owner-controlled Resend, WhatsApp and Google/Microsoft OAuth configuration and authorised tenant connections before delivery can occur.
 - The public AI chat requires owner-controlled AI model secrets and `PROVIDER_TOKEN_ENCRYPTION_KEY`; no secrets were added to source control.
 - Booking requests are pending until a workspace manager confirms them. No customer notification is sent by this slice.
 - Google Calendar / Outlook sync, WhatsApp / email notifications, recurring business hours, service duration/price rules, staff shift management and customer self-service rescheduling/cancellation are not yet integrated.
