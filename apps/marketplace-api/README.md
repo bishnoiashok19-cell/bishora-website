@@ -200,3 +200,20 @@ Routes:
 Required Shopify custom-app scopes: `read_products`, `read_orders`, `write_orders`, `read_returns`, `write_returns`. Configure the existing Resend and WhatsApp Worker secrets/templates to deliver the E-commerce notification outbox. Set `PROVIDER_TOKEN_ENCRYPTION_KEY` as a Worker secret (32+ characters). `SHOPIFY_API_VERSION` defaults to `2026-10`.
 
 Implementation boundary: Shopify credentials, merchant installation/consent, D1 migration, live provider calls, deployment and production enablement remain owner/environment steps. No store is connected, no migration has been applied, and no tests/typechecks/builds were run. The overall public customer chat/model runtime is still a separate platform wiring task; return status notifications beyond Shopify's native cancellation/refund notifications are not yet integrated.
+
+
+## Phase 11 — WooCommerce and Shopify webhook extensions
+
+Migration `0020_phase11_ecommerce_provider_extensions.sql` adds encrypted WooCommerce REST API credentials, a verified webhook event inbox and an idempotent WooCommerce order-cancellation ledger.
+
+WooCommerce source routes are mounted in the authenticated customer workspace:
+- `GET|POST|DELETE /api/customer/ecommerce/woocommerce/store`
+- `POST /api/customer/ecommerce/woocommerce/products/search`
+- `POST /api/customer/ecommerce/woocommerce/orders/lookup`
+- `POST /api/customer/ecommerce/woocommerce/orders/:id/cancel`
+
+WooCommerce credentials use the existing `PROVIDER_TOKEN_ENCRYPTION_KEY` Worker secret. Order lookup requires the order ID, billing email and billing postcode. Cancellation is manager-only, requires explicit confirmation and an idempotency key, and only accepts pending/processing/on-hold orders. WooCommerce return/refund parity and WooCommerce webhooks are not implemented.
+
+Shopify signed webhook intake is available at `POST /api/webhooks/shopify`. Set `SHOPIFY_WEBHOOK_SECRET` as a Worker secret. The handler validates the raw-body HMAC, maps the shop to an active tenant and stores duplicate-safe event records. It does not yet process webhook payloads into order read models or customer notifications.
+
+See `docs/agents-platform/PHASE_11_ECOMMERCE_PROVIDER_EXTENSIONS.md` and the superseding audit section in `PHASE_11_ECOMMERCE_PROGRESS.md`. These remain source-only changes until approved migrations, provider credentials and consolidated verification are completed.
