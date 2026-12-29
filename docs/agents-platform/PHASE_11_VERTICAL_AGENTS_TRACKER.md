@@ -249,3 +249,10 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 
 ### Current truthful status
 **Local Business booking foundation and public AI chat source code added; item 6 remains IN PROGRESS.** Do not mark it complete or production-ready until the migration, owner-controlled secrets, provider connections (if required), comprehensive testing and staging approval are completed.
+
+
+### Verification update (2026-12-29)
+- GitHub Actions workflow `BISHORA Agent Platform CI` passed on implementation commit `d8579c2a025828470e4bec927700b0c50cbf0139`.
+- Successful stages: website typecheck/build, agent-runtime typecheck/tests, Marketplace API typecheck/tests, and Clinic API typecheck/tests.
+- Follow-up commits after that passing run update documentation only; no production migration or deployment was performed.
+- The passing CI is not a substitute for D1 migration execution, provider credential setup, live provider verification or comprehensive local-business end-to-end tests.
