@@ -7,9 +7,19 @@ const makeId=()=> "lsb_"+crypto.randomUUID().replace(/-/g,"");
 const manager=(role:string)=>["business_owner","workspace_admin","manager"].includes(role);
 export async function enqueueLocalBusinessNotifications(db:LocalBookingDb,tenantId:string,bookingId:string,eventType:"local_business.booking.requested"|"local_business.booking.confirmed"|"local_business.booking.rejected"|"local_business.booking.cancelled"){
  const tenant=await db.prepare("SELECT contact_email AS email,contact_phone AS phone FROM customer_tenants WHERE id=?").bind(tenantId).first<{email:string|null;phone:string|null}>();
- const payload=JSON.stringify({bookingId}),statements=[];
- if(tenant?.email&&tenant.email.length<=180)statements.push(db.prepare("INSERT OR IGNORE INTO customer_local_business_notification_outbox(id,tenant_id,event_key,event_type,channel,recipient,payload_json) VALUES(?,?,?,?,?,?,?)").bind(makeId(),tenantId,bookingId+":"+eventType,eventType,"email",tenant.email,payload));
- if(tenant?.phone&&tenant.phone.length>=5&&tenant.phone.length<=180)statements.push(db.prepare("INSERT OR IGNORE INTO customer_local_business_notification_outbox(id,tenant_id,event_key,event_type,channel,recipient,payload_json) VALUES(?,?,?,?,?,?,?)").bind(makeId(),tenantId,bookingId+":"+eventType,eventType,"whatsapp",tenant.phone,payload));
+ const booking=await db.prepare("SELECT contact FROM customer_local_service_bookings WHERE tenant_id=? AND id=?").bind(tenantId,bookingId).first<{contact:string}>();
+ const customerContact=booking?.contact?.trim()||"",payload=JSON.stringify({bookingId}),statements:ReturnType<LocalBookingDb["prepare"]>[]=[];
+ const add=(audience:"staff"|"customer",channel:"email"|"whatsapp",recipient:string)=>{
+  if(!recipient||recipient.length>180)return;
+  statements.push(db.prepare("INSERT OR IGNORE INTO customer_local_business_notification_outbox(id,tenant_id,event_key,event_type,channel,recipient,payload_json) VALUES(?,?,?,?,?,?,?)").bind(makeId(),tenantId,bookingId+":"+eventType+":"+audience,eventType,channel,recipient,payload));
+ };
+ if(tenant?.email&&tenant.email.length<=180)add("staff","email",tenant.email);
+ if(tenant?.phone&&tenant.phone.length>=5&&tenant.phone.length<=180)add("staff","whatsapp",tenant.phone);
+ if(/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(customerContact)&&customerContact.length<=180){
+  if(customerContact!==tenant?.email)add("customer","email",customerContact);
+ }else if(/^\\+?[0-9 ()-]{7,20}$/.test(customerContact)&&customerContact.replace(/\\D/g,"").length>=7&&customerContact!==tenant?.phone){
+  add("customer","whatsapp",customerContact);
+ }
  if(statements.length)await db.batch(statements);
 }
 
