@@ -35,11 +35,12 @@ function providerConfig(env:IntegrationEnv,provider:"google_calendar"|"microsoft
 async function formPost(url:string,values:Record<string,string>){const response=await fetch(url,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams(values)});const data=await response.json().catch(()=>({})) as Record<string,unknown>;if(!response.ok)throw new Error("OAUTH_TOKEN_EXCHANGE_FAILED");return data}
 export async function handleRestaurantOAuthCallback(req:Request,env:IntegrationEnv):Promise<Response|null>{
  const url=new URL(req.url);if(url.pathname!=="/api/integrations/oauth/callback"||req.method!=="GET")return null;
- const code=url.searchParams.get("code")||"",state=url.searchParams.get("state")||"",provider=url.searchParams.get("provider") as "google_calendar"|"microsoft_calendar";
- if(!code||!state||!["google_calendar","microsoft_calendar"].includes(provider))return error("OAUTH_CALLBACK_INVALID","OAuth callback parameters are invalid.",400);
+ const code=url.searchParams.get("code")||"",state=url.searchParams.get("state")||"";
+ if(!code||!state)return error("OAUTH_CALLBACK_INVALID","OAuth callback parameters are invalid.",400);
  const stateHash=await digest(state);
  const row=await env.DB.prepare("SELECT tenant_id AS tenantId,user_id AS userId,provider,expires_at AS expiresAt,consumed_at AS consumedAt FROM customer_provider_oauth_states WHERE state_hash=?").bind(stateHash).first<{tenantId:string;userId:string;provider:string;expiresAt:string;consumedAt:string|null}>();
- if(!row||row.provider!==provider||row.consumedAt||Date.parse(row.expiresAt)<=Date.now())return error("OAUTH_STATE_INVALID","The connection request expired or was already used. Start again from the workspace.",400);
+ if(!row||!["google_calendar","microsoft_calendar"].includes(row.provider)||row.consumedAt||Date.parse(row.expiresAt)<=Date.now())return error("OAUTH_STATE_INVALID","The connection request expired or was already used. Start again from the workspace.",400);
+ const provider=row.provider as "google_calendar"|"microsoft_calendar";
  const config=providerConfig(env,provider);if(!config.clientId||!config.clientSecret||!config.redirectUri)return error("OAUTH_NOT_CONFIGURED","The calendar provider OAuth credentials and redirect URI are not configured.",503);
  await env.DB.prepare("UPDATE customer_provider_oauth_states SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE state_hash=? AND consumed_at IS NULL").bind(stateHash).run();
  try{
