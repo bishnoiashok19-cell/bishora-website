@@ -73,6 +73,11 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
   if(!canConfigure||!manager(p.role))return error("FORBIDDEN","Only workspace managers can disconnect the store.",403);
   await env.DB.prepare("UPDATE customer_ecommerce_store_connections SET status='disconnected',encrypted_admin_token='',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=?").bind(p.tenantId).run();await audit(env.DB,p,"ecommerce.store.disconnected","ecommerce_store",p.tenantId);return json({disconnected:true});
  }
+ if(path==="/api/customer/ecommerce/returns"&&method==="GET"){
+  if(!canRead)return error("FORBIDDEN","Return request access denied.",403);
+  const rows=await env.DB.prepare("SELECT id,order_name AS orderName,customer_email_masked AS customerEmail,reason,customer_note AS customerNote,line_items_json AS lineItems,status,external_return_gid AS externalReturnId,external_refund_gid AS externalRefundId,refund_amount AS refundAmount,refund_currency AS refundCurrency,created_at AS createdAt,reviewed_at AS reviewedAt FROM customer_ecommerce_return_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId).all();
+  return json({returns:rows.results.map((x:any)=>({...x,lineItems:(()=>{try{return JSON.parse(x.lineItems)}catch{return []}})()}))});
+ }
  const store=await storeFor(env.DB,p.tenantId);
  if(!store)return null;
  if(path==="/api/customer/ecommerce/orders/lookup"&&method==="POST"){
@@ -94,11 +99,6 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
    try{const result=await shopify(env,store,`mutation BishoraCancel($orderId:ID!){orderCancel(orderId:$orderId,reason:CUSTOMER,notifyCustomer:true,refund:false,restock:true){job{id} userErrors{field message}}}`,{orderId:order.id});const errs=userErrors(result.orderCancel);if(errs.length)throw new Error("SHOPIFY_ACTION_REJECTED");await actionFinish(env.DB,action.id,"succeeded",{jobId:result.orderCancel?.job?.id||null});await audit(env.DB,p,"ecommerce.order.cancelled","shopify_order",order.id);return json({cancelled:true,provider:"shopify",jobId:result.orderCancel?.job?.id||null})}
    catch(cause){await actionFinish(env.DB,action.id,"failed",{code:knownFailure(cause)});throw cause}
   }catch(cause){const code=knownFailure(cause);if(code==="ORDER_NOT_CANCELLABLE")return error(code,"This order is already fulfilled, cancelled or cannot be cancelled automatically.",409);if(code==="ORDER_VERIFICATION_FAILED")return error(code,"Order identity verification failed.",403);if(code==="ORDER_NOT_FOUND_OR_VERIFICATION_FAILED")return error("ORDER_NOT_FOUND","No matching order was found.",404);return providerError(cause)}
- }
- if(path==="/api/customer/ecommerce/returns"&&method==="GET"){
-  if(!canRead)return error("FORBIDDEN","Return request access denied.",403);
-  const rows=await env.DB.prepare("SELECT id,order_name AS orderName,customer_email_masked AS customerEmail,reason,customer_note AS customerNote,line_items_json AS lineItems,status,external_return_gid AS externalReturnId,external_refund_gid AS externalRefundId,refund_amount AS refundAmount,refund_currency AS refundCurrency,created_at AS createdAt,reviewed_at AS reviewedAt FROM customer_ecommerce_return_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId).all();
-  return json({returns:rows.results.map((x:any)=>({...x,lineItems:(()=>{try{return JSON.parse(x.lineItems)}catch{return []}})()}))});
  }
  if(path==="/api/customer/ecommerce/returns"&&method==="POST"){
   if(!canConfigure)return error("FORBIDDEN","Return request creation requires an authenticated workflow.",403);
