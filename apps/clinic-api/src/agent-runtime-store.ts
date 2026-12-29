@@ -3,6 +3,7 @@ import { splitKnowledgeText, type KnowledgeChunk, type KnowledgeDocument, type K
 import type { ModelUsageRecord, UsageRepository } from "../../agent-runtime/src/usage-metering.js";
 import type { AgentEvent, AgentEventRepository } from "../../agent-runtime/src/agent-observability.js";
 import type { HandoffRepository, HandoffRequest, HandoffStatus } from "../../agent-runtime/src/human-handoff.js";
+import type { TenantAgentAccessStore } from "../../agent-runtime/src/agent-turn-service.js";
 
 type ConversationRow = ConversationMessage;
 type KnowledgeRow = { id: string; tenant_id: string; title: string; content: string; source: string; updated_at: string };
@@ -184,5 +185,17 @@ export class D1HandoffQueueRepository {
     const result = await this.db.prepare("UPDATE agent_handoffs SET assigned_to=?,priority=?,updated_at=? WHERE tenant_id=? AND id=? AND status IN ('open','accepted')")
       .bind(staffUserId,priority,new Date().toISOString(),tenantId,handoffId).run();
     return (result.meta.changes ?? 0) === 1;
+  }
+}
+
+/** Fail-closed tenant/agent activation lookup. Missing rows are disabled. */
+export class D1TenantAgentAccessStore implements TenantAgentAccessStore {
+  constructor(private readonly db: D1Database) {}
+  async isEnabled(tenantId: string, agentId: string): Promise<boolean> {
+    if (!tenantId.trim() || !agentId.trim()) return false;
+    const row = await this.db.prepare(
+      "SELECT enabled FROM agent_tenant_agent_access WHERE tenant_id=? AND agent_id=? LIMIT 1",
+    ).bind(tenantId, agentId).first<{ enabled: number }>();
+    return row?.enabled === 1;
   }
 }
