@@ -3,6 +3,7 @@ import { handlePlatformAdmin } from "./platform-admin.js";
 import { handleBilling, handleInternalBillingUsage, processBillingLifecycle } from "./billing.js";
 import { handleRestaurantOAuthCallback, processRestaurantIntegrations } from "./restaurant-integrations.js";
 import { handleShopifyWebhook, processEcommerceNotifications } from "./ecommerce-integrations.js";
+import { handleWooCommerceWebhook } from "./woocommerce-integrations.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -170,6 +171,8 @@ async function handleInternalOpsIngest(request: Request, env: Env): Promise<Resp
 }
 async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  const woocommerceWebhook = await handleWooCommerceWebhook(request, env);
+  if (woocommerceWebhook) return woocommerceWebhook;
   const shopifyWebhook = await handleShopifyWebhook(request, env);
   if (shopifyWebhook) return shopifyWebhook;
   const oauthCallback = await handleRestaurantOAuthCallback(request, env);
