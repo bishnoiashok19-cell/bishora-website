@@ -1,6 +1,7 @@
 import { handleCustomerWorkspace } from "./customer-workspace.js";
 import { handlePlatformAdmin } from "./platform-admin.js";
 import { handleBilling, handleInternalBillingUsage, processBillingLifecycle } from "./billing.js";
+import { handleRestaurantOAuthCallback, processRestaurantIntegrations } from "./restaurant-integrations.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -12,6 +13,18 @@ interface Env {
   BILLING_INTERNAL_TOKEN?: string;
   OPS_INGEST_HMAC_SECRET?: string;
   KNOWLEDGE_BUCKET?: R2Bucket;
+  PROVIDER_TOKEN_ENCRYPTION_KEY?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  WHATSAPP_TEMPLATE_NAME?: string;
+  WHATSAPP_TEMPLATE_LANGUAGE?: string;
+  WHATSAPP_GRAPH_API_VERSION?: string;
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  GOOGLE_OAUTH_REDIRECT_URI?: string;
+  MICROSOFT_OAUTH_CLIENT_ID?: string;
+  MICROSOFT_OAUTH_CLIENT_SECRET?: string;
+  MICROSOFT_OAUTH_REDIRECT_URI?: string;
 }
 type JsonRecord = Record<string, unknown>;
 const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
@@ -154,6 +167,8 @@ async function handleInternalOpsIngest(request: Request, env: Env): Promise<Resp
 }
 async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  const oauthCallback = await handleRestaurantOAuthCallback(request, env);
+  if (oauthCallback) return oauthCallback;
   const opsIngest = await handleInternalOpsIngest(request, env);
   if (opsIngest) return opsIngest;
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
@@ -280,6 +295,9 @@ export default {
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     // Safe housekeeping only: never attempts a charge or payment-provider call.
     await processBillingLifecycle(env);
+    // Deliver tenant-scoped restaurant notifications and calendar sync jobs through provider adapters.
+    await processRestaurantIntegrations(env, 20);
+    await env.DB.prepare("DELETE FROM customer_provider_oauth_states WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') OR consumed_at IS NOT NULL").run();
     // Keep operational telemetry bounded; do not retain free-form request or customer content.
     await env.DB.prepare("DELETE FROM platform_operational_events WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')").run();
   },
