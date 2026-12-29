@@ -167,8 +167,8 @@ export async function handleWooCommerceWebhook(req:Request,env:WooEnv):Promise<R
   if(expected.length!==supplied.length||!expected.every((x,i)=>x===supplied[i]))return fail("WEBHOOK_SIGNATURE_INVALID","WooCommerce webhook signature is invalid.",401);
   let payload:any;try{payload=JSON.parse(dec.decode(bytes))}catch{return fail("INVALID_JSON","Webhook payload must be valid JSON.",400)}
   if(!payload||typeof payload!=="object"||Array.isArray(payload))return fail("INVALID_WEBHOOK","Webhook payload must be an object.",400);
-  const serialised=JSON.stringify(payload);if(serialised.length>30000)return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds 30 KB.",413);
-  await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_webhook_events(id,tenant_id,provider,external_event_id,topic,payload_json,processing_status) VALUES(?,?,'woocommerce',?,?,?,'received')").bind(id("woo_wh"),store.tenantId,eventId,topic,serialised).run();
+  const serialised=JSON.stringify(payload);if(serialised.length>30000)return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds 30 KB.",413);const encryptedPayload=await seal(env,serialised);
+  await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_webhook_events(id,tenant_id,provider,external_event_id,topic,payload_json,processing_status) VALUES(?,?,'woocommerce',?,?,?,'received')").bind(id("woo_wh"),store.tenantId,eventId,topic,encryptedPayload).run();
   return out({accepted:true,duplicateSafe:true,topic});
  }catch(cause){return providerFail(cause)}
 }
