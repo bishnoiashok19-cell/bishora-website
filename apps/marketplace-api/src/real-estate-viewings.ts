@@ -5,7 +5,7 @@ const err=(code:string,message:string,status:number)=>out({error:{code,message}}
 const str=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
 const makeId=()=> "rev_"+crypto.randomUUID().replace(/-/g,"");
 const manager=(role:string)=>["business_owner","workspace_admin","manager"].includes(role);
-function validInterval(start:string,end:string,now=Date.now()){
+export function validViewingInterval(start:string,end:string,now=Date.now()){
  const a=Date.parse(start),b=Date.parse(end);
  return Number.isFinite(a)&&Number.isFinite(b)&&a>=now-300000&&b>a&&b-a<=4*60*60*1000;
 }
@@ -23,7 +23,7 @@ export async function handleRealEstateViewingRoutes(req:Request,db:ViewingDb,p:V
   const b=await req.json().catch(()=>null) as Record<string,unknown>|null;
   const propertyName=str(b?.propertyName,160),startsAt=str(b?.startsAt,40),endsAt=str(b?.endsAt,40),assignedStaffId=str(b?.assignedStaffId,100),propertyCatalogId=str(b?.propertyCatalogId,100);
   const capacity=b?.capacity===undefined?1:Number(b.capacity);
-  if(!b||Object.keys(b).some(k=>!["propertyName","startsAt","endsAt","assignedStaffId","propertyCatalogId","capacity"].includes(k))||propertyName.length<2||!validInterval(startsAt,endsAt)||!Number.isInteger(capacity)||capacity<1||capacity>10)return err("VALIDATION_ERROR","Provide a property, valid future start/end times (maximum 4 hours) and capacity from 1 to 10.",400);
+  if(!b||Object.keys(b).some(k=>!["propertyName","startsAt","endsAt","assignedStaffId","propertyCatalogId","capacity"].includes(k))||propertyName.length<2||!validViewingInterval(startsAt,endsAt)||!Number.isInteger(capacity)||capacity<1||capacity>10)return err("VALIDATION_ERROR","Provide a property, valid future start/end times (maximum 4 hours) and capacity from 1 to 10.",400);
   if(propertyCatalogId){
    const property=await db.prepare("SELECT id FROM customer_vertical_catalog_records WHERE tenant_id=? AND id=? AND vertical='real_estate' AND record_type='property' AND status='active'").bind(p.tenantId,propertyCatalogId).first();
    if(!property)return err("PROPERTY_NOT_FOUND","The property is not active in this workspace catalog.",404);
