@@ -2,7 +2,7 @@ import { handleCustomerWorkspace } from "./customer-workspace.js";
 import { handlePlatformAdmin } from "./platform-admin.js";
 import { handleBilling, handleInternalBillingUsage, processBillingLifecycle } from "./billing.js";
 import { handleRestaurantOAuthCallback, processRestaurantIntegrations } from "./restaurant-integrations.js";
-import { processEcommerceNotifications } from "./ecommerce-integrations.js";
+import { handleShopifyWebhook, processEcommerceNotifications } from "./ecommerce-integrations.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -27,6 +27,7 @@ interface Env {
   MICROSOFT_OAUTH_CLIENT_SECRET?: string;
   MICROSOFT_OAUTH_REDIRECT_URI?: string;
   SHOPIFY_API_VERSION?: string;
+  SHOPIFY_WEBHOOK_SECRET?: string;
 }
 type JsonRecord = Record<string, unknown>;
 const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
@@ -169,6 +170,8 @@ async function handleInternalOpsIngest(request: Request, env: Env): Promise<Resp
 }
 async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+  const shopifyWebhook = await handleShopifyWebhook(request, env);
+  if (shopifyWebhook) return shopifyWebhook;
   const oauthCallback = await handleRestaurantOAuthCallback(request, env);
   if (oauthCallback) return oauthCallback;
   const opsIngest = await handleInternalOpsIngest(request, env);
