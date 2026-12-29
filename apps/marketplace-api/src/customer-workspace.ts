@@ -6,6 +6,7 @@ import { handleRestaurantReservationRoutes } from "./restaurant-reservations.js"
 import { handleRestaurantIntegrationRoutes } from "./restaurant-integrations.js";
 import { handleEcommerceRoutes } from "./ecommerce-integrations.js";
 import { handleWooCommerceRoutes } from "./woocommerce-integrations.js";
+import { handleEcommercePlatformAdapters } from "./ecommerce-platform-adapters.js";
 
 type CustomerEnv = { DB:D1Database; SHOPIFY_API_VERSION?:string; KNOWLEDGE_BUCKET?:R2Bucket; FIREBASE_PROJECT_ID?:string; PROVIDER_TOKEN_ENCRYPTION_KEY?:string; RESEND_API_KEY?:string; EMAIL_FROM?:string; WHATSAPP_TEMPLATE_NAME?:string; WHATSAPP_TEMPLATE_LANGUAGE?:string; WHATSAPP_GRAPH_API_VERSION?:string; GOOGLE_OAUTH_CLIENT_ID?:string; GOOGLE_OAUTH_CLIENT_SECRET?:string; GOOGLE_OAUTH_REDIRECT_URI?:string; MICROSOFT_OAUTH_CLIENT_ID?:string; MICROSOFT_OAUTH_CLIENT_SECRET?:string; MICROSOFT_OAUTH_REDIRECT_URI?:string };
 type Claims={sub:string;email:string;email_verified?:boolean;name?:string;aud:string;iss:string;exp:number;iat:number;auth_time:number};
