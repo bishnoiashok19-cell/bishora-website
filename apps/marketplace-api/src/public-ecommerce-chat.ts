@@ -74,7 +74,7 @@ async function orderLookup(env:ChatEnv,tenantId:string,input:Record<string,unkno
  }
  throw new Error("ECOMMERCE_STORE_NOT_CONNECTED");
 }
-function safeInput(value:unknown):value is JsonValue{return isObject(value)&&Object.keys(value).every(k=>["orderId","email","postcode","requestType","orderReference","supportReason","productReference","issueSummary","contact"].includes(k))&&Object.values(value).every(v=>typeof v==="string"||typeof v==="number"||typeof v==="boolean"||v===null)}
+function safeInput(value:unknown):value is Record<string,string|number|boolean|null>{return isObject(value)&&Object.keys(value).every(k=>["orderId","email","postcode","requestType","orderReference","supportReason","productReference","issueSummary","contact"].includes(k))&&Object.values(value).every(v=>typeof v==="string"||typeof v==="number"||typeof v==="boolean"||v===null)}
 export async function handlePublicEcommerceChat(req:Request,env:ChatEnv):Promise<Response|null>{
  const url=new URL(req.url),path=url.pathname,method=req.method;
  if(path==="/api/public/ecommerce/chat/sessions"&&method==="POST"){
