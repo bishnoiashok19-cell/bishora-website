@@ -1,7 +1,7 @@
 type EcommerceEnv = {
  DB:D1Database;
  PROVIDER_TOKEN_ENCRYPTION_KEY?:string;
- SHOPIFY_API_VERSION?:string;
+ SHOPIFY_API_VERSION?:string; SHOPIFY_WEBHOOK_SECRET?:string;
  RESEND_API_KEY?:string; EMAIL_FROM?:string; WHATSAPP_TEMPLATE_NAME?:string; WHATSAPP_TEMPLATE_LANGUAGE?:string; WHATSAPP_GRAPH_API_VERSION?:string;
 };
 type EcommercePrincipal={tenantId:string;userId:string;role:string};
@@ -201,4 +201,24 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
   }catch(cause){const code=knownFailure(cause);if(code==="REFUND_AMOUNT_UNAVAILABLE")return error(code,"A refundable amount or original successful payment transaction could not be verified. No refund was issued.",409);return providerError(cause)}
  }
  return null;
+}
+
+/** Verify Shopify's raw-body HMAC before accepting a webhook into the tenant inbox. */
+export async function handleShopifyWebhook(req:Request,env:EcommerceEnv):Promise<Response|null>{
+ const url=new URL(req.url);
+ if(url.pathname!=="/api/webhooks/shopify"||req.method!=="POST")return null;
+ const secret=env.SHOPIFY_WEBHOOK_SECRET||"",signature=req.headers.get("X-Shopify-Hmac-Sha256")||"",shop=clean(req.headers.get("X-Shopify-Shop-Domain"),255).toLowerCase(),topic=clean(req.headers.get("X-Shopify-Topic"),100),eventId=clean(req.headers.get("X-Shopify-Webhook-Id"),200);
+ if(secret.length<32||!signature||!validShop(shop)||!eventId||!/^orders\/(created|updated|cancelled|fulfilled|paid|partially_fulfilled)$/.test(topic))return error("WEBHOOK_NOT_CONFIGURED_OR_INVALID","Shopify webhook authentication or headers are invalid.",401);
+ const raw=await req.text();if(raw.length>30000)return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the accepted limit.",413);
+ const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const digest=new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(raw)));
+ const supplied=fromB64(signature);
+ if(digest.length!==supplied.length||!digest.every((v,i)=>v===supplied[i]))return error("WEBHOOK_SIGNATURE_INVALID","Shopify webhook signature verification failed.",401);
+ let payload:any;try{payload=JSON.parse(raw)}catch{return error("INVALID_JSON","Webhook body must be valid JSON.",400)}
+ if(!payload||typeof payload!=="object"||Array.isArray(payload))return error("INVALID_WEBHOOK","Webhook payload must be an object.",400);
+ const store=await env.DB.prepare("SELECT tenant_id AS tenantId FROM customer_ecommerce_store_connections WHERE shop_domain=? AND status='connected'").bind(shop).first<{tenantId:string}>();
+ if(!store)return error("STORE_NOT_CONNECTED","No active BISHORA tenant is connected to this Shopify shop.",404);
+ const eventKey=eventId.slice(0,200);
+ await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_webhook_events(id,tenant_id,provider,external_event_id,topic,payload_json,processing_status) VALUES(?,?,'shopify',?,?,?,'received')").bind(makeId("wh"),store.tenantId,eventKey,topic,JSON.stringify(payload).slice(0,30000)).run();
+ return json({accepted:true,duplicateSafe:true,topic});
 }
