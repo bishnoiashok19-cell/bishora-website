@@ -147,3 +147,5 @@ No production migration, deployment, live refund, or production provider action 
 This addendum records source changes only. No automated or manual tests were run by instruction; no production migration, live store mutation, refund, message delivery or deployment was performed. Do not label this item production-complete until consolidated verification and owner approvals pass.
 
 - Added a React public customer support chat page at `/store-support/{tenantId}` and mounted its route in the main application. It creates a tenant-enabled chat session and supports message exchange, loading/error states and explicit staff-handoff messaging.
+
+- Security hardening follow-up: raw Shopify and WooCommerce webhook payloads are now encrypted at rest before inbox persistence; encrypted payload size is bounded to fit the D1 schema. Adapter connect/disconnect operations write tenant-scoped audit events.
