@@ -14,6 +14,7 @@ async function key(env:AdapterEnv){const secret=env.PROVIDER_TOKEN_ENCRYPTION_KE
 async function seal(env:AdapterEnv,value:unknown){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await key(env),enc.encode(JSON.stringify(value)));return "v1."+b64(iv)+"."+b64(new Uint8Array(cipher))}
 async function unseal(env:AdapterEnv,value:string){const p=value.split(".");if(p.length!==3||p[0]!=="v1")throw new Error("CREDENTIAL_INVALID");return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(p[1])},await key(env),unb64(p[2])))) as Record<string,string>}
 function safeBase(value:string){try{const u=new URL(value);if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||u.hostname==="localhost"||u.hostname.endsWith(".local")||!u.hostname.includes(".")||/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname))return null;u.pathname=u.pathname.replace(/\/+$/,"");return u.toString().replace(/\/$/,"")}catch{return null}}
+async function audit(env:AdapterEnv,p:AdapterPrincipal,action:string,provider:AdapterProvider){await env.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(id("aud"),p.tenantId,p.userId,action,"ecommerce_store_adapter",provider).run()}
 async function get(env:AdapterEnv,tenantId:string,provider:AdapterProvider){return env.DB.prepare("SELECT tenant_id AS tenantId,provider,base_url AS baseUrl,encrypted_credentials AS encryptedCredentials,status FROM customer_ecommerce_adapter_connections WHERE tenant_id=? AND provider=? AND status='connected'").bind(tenantId,provider).first<AdapterRecord>()}
 async function call(env:AdapterEnv,store:AdapterRecord,path:string,method="GET",body?:unknown){
  const credentials=await unseal(env,store.encryptedCredentials);let url="",headers:Record<string,string>={"accept":"application/json"};
@@ -43,12 +44,12 @@ export async function handleEcommercePlatformAdapters(req:Request,env:AdapterEnv
    const probe=provider==="magento"?await call(env,candidate,"store/storeConfigs"):provider==="bigcommerce"?await call(env,candidate,"catalog/products?limit=1"):await call(env,candidate,"health");
    if(probe===null||probe===undefined)throw new Error("ADAPTER_REQUEST_REJECTED");
    await env.DB.prepare("INSERT INTO customer_ecommerce_adapter_connections(id,tenant_id,provider,base_url,encrypted_credentials,status,connected_by) VALUES(?,?,?,?,?,'connected',?) ON CONFLICT(tenant_id,provider) DO UPDATE SET base_url=excluded.base_url,encrypted_credentials=excluded.encrypted_credentials,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(id("eadapter"),p.tenantId,provider,baseUrl,candidate.encryptedCredentials,p.userId).run();
-   return out({connected:true,provider,baseUrl},201);
+   await audit(env,p,"ecommerce.adapter.connected",provider);\n   return out({connected:true,provider,baseUrl},201);
   }catch(cause){return providerError(cause)}
  }
  if(connection&&method==="DELETE"){
   if(!canConfigure||!manager(p.role))return fail("FORBIDDEN","Only workspace managers can disconnect store adapters.",403);
-  await env.DB.prepare("UPDATE customer_ecommerce_adapter_connections SET status='disconnected',encrypted_credentials='',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND provider=?").bind(p.tenantId,connection[1]).run();return out({disconnected:true,provider:connection[1]});
+  await env.DB.prepare("UPDATE customer_ecommerce_adapter_connections SET status='disconnected',encrypted_credentials='',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND provider=?").bind(p.tenantId,connection[1]).run();await audit(env,p,"ecommerce.adapter.disconnected",connection[1] as AdapterProvider);return out({disconnected:true,provider:connection[1]});
  }
  const search=path.match(/^\/api\/customer\/ecommerce\/adapters\/(magento|bigcommerce|custom)\/products\/search$/);
  if(search&&method==="POST"){
