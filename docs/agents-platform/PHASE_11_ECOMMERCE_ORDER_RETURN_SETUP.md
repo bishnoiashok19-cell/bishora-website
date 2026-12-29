@@ -51,7 +51,7 @@ Set the Worker secret:
 npx wrangler secret put PROVIDER_TOKEN_ENCRYPTION_KEY
 ```
 
-Use a randomly generated secret of at least 32 characters. Do not commit it, add it to `wrangler.toml`, send it in chat, or expose it to browser code. `SHOPIFY_API_VERSION` defaults to `2025-10` and can be changed through Worker configuration after compatibility review.
+Use a randomly generated secret of at least 32 characters. Do not commit it, add it to `wrangler.toml`, send it in chat, or expose it to browser code. `SHOPIFY_API_VERSION` defaults to `2026-10` and can be changed through Worker configuration after compatibility review.
 
 ## Important operational boundaries
 
