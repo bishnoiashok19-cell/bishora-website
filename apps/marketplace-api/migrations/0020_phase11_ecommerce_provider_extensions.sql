@@ -28,3 +28,17 @@ CREATE TABLE IF NOT EXISTS customer_ecommerce_webhook_events (
 );
 CREATE INDEX IF NOT EXISTS idx_ecommerce_webhooks_pending
   ON customer_ecommerce_webhook_events(processing_status,received_at);
+
+CREATE TABLE IF NOT EXISTS customer_woocommerce_action_log (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES customer_tenants(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK(action IN ('order_cancel')),
+  external_order_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL CHECK(length(idempotency_key) BETWEEN 8 AND 160),
+  status TEXT NOT NULL CHECK(status IN ('started','succeeded','failed')),
+  result_json TEXT NOT NULL DEFAULT '{}',
+  created_by TEXT NOT NULL REFERENCES customer_users(id),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE(tenant_id,idempotency_key)
+);
