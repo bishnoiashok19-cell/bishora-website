@@ -184,6 +184,7 @@ The Shopify-backed workflow is tenant-scoped and is mounted from `src/ecommerce-
 - Return eligibility checks fulfilled status, selected line items, fulfilled quantities and Shopify refundable quantities. Return requests persist in the tenant database and require staff approval.
 - Staff can approve/reject, create the Shopify return, and create a refund against the original successful Shopify sale transaction. Missing refund values or payment transaction fail closed.
 - Customer workspace UI includes Shopify connection, order lookup, tracking, cancellation, return creation and staff return/refund inbox.
+- Return request, review, submission, refund and cancellation milestones enter a durable tenant-scoped email/WhatsApp outbox. Customer contact values are encrypted; the five-minute Worker delivers via Resend and the connected Meta WhatsApp Cloud API template.
 - Required setup is documented in `docs/agents-platform/PHASE_11_ECOMMERCE_ORDER_RETURN_SETUP.md`.
 
 Routes:
@@ -196,6 +197,6 @@ Routes:
 - `POST /api/customer/ecommerce/returns/:returnId/submit`
 - `POST /api/customer/ecommerce/returns/:returnId/refund`
 
-Required Shopify custom-app scopes: `read_products`, `read_orders`, `write_orders`, `read_returns`, `write_returns`. Set `PROVIDER_TOKEN_ENCRYPTION_KEY` as a Worker secret (32+ characters). `SHOPIFY_API_VERSION` defaults to `2025-10`.
+Required Shopify custom-app scopes: `read_products`, `read_orders`, `write_orders`, `read_returns`, `write_returns`. Configure the existing Resend and WhatsApp Worker secrets/templates to deliver the E-commerce notification outbox. Set `PROVIDER_TOKEN_ENCRYPTION_KEY` as a Worker secret (32+ characters). `SHOPIFY_API_VERSION` defaults to `2025-10`.
 
 Implementation boundary: Shopify credentials, merchant installation/consent, D1 migration, live provider calls, deployment and production enablement remain owner/environment steps. No store is connected, no migration has been applied, and no tests/typechecks/builds were run. The overall public customer chat/model runtime is still a separate platform wiring task; return status notifications beyond Shopify's native cancellation/refund notifications are not yet integrated.
