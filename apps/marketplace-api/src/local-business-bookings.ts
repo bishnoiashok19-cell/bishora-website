@@ -60,7 +60,15 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
   if(!canConfigure||!manager(p.role))return err("FORBIDDEN","Only workspace managers can update booking slots.",403);
   const b=await req.json().catch(()=>null) as Record<string,unknown>|null,status=str(b?.status,20);
   if(!b||Object.keys(b).some(k=>k!=="status")||!["open","blocked","completed"].includes(status))return err("VALIDATION_ERROR","Status must be open, blocked or completed.",400);
+  const current=await db.prepare("SELECT id,assigned_staff_id AS assignedStaffId,starts_at AS startsAt,ends_at AS endsAt FROM customer_local_service_booking_slots WHERE tenant_id=? AND id=?").bind(p.tenantId,slotMatch[1]).first<{id:string;assignedStaffId:string|null;startsAt:string;endsAt:string}>();
+  if(!current)return err("BOOKING_SLOT_NOT_FOUND","Booking slot was not found in this workspace.",404);
   if(status!=="open"){const active=await db.prepare("SELECT id FROM customer_local_service_bookings WHERE tenant_id=? AND slot_id=? AND status IN ('requested','confirmed') LIMIT 1").bind(p.tenantId,slotMatch[1]).first();if(active)return err("BOOKINGS_PENDING","Resolve requested or confirmed bookings before blocking/completing this slot.",409);}
+  if(status==="open"){
+   const overlap=current.assignedStaffId
+    ? await db.prepare("SELECT id FROM customer_local_service_booking_slots WHERE tenant_id=? AND id<>? AND status='open' AND assigned_staff_id=? AND starts_at<? AND ends_at>? LIMIT 1").bind(p.tenantId,slotMatch[1],current.assignedStaffId,current.endsAt,current.startsAt).first()
+    : await db.prepare("SELECT id FROM customer_local_service_booking_slots WHERE tenant_id=? AND id<>? AND status='open' AND assigned_staff_id IS NULL AND starts_at<? AND ends_at>? LIMIT 1").bind(p.tenantId,slotMatch[1],current.endsAt,current.startsAt).first();
+   if(overlap)return err("BOOKING_SLOT_OVERLAP","This staff member already has an overlapping open booking slot.",409);
+  }
   const changed=await db.prepare("UPDATE customer_local_service_booking_slots SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(status,p.tenantId,slotMatch[1]).run();
   if(!changed.meta.changes)return err("BOOKING_SLOT_NOT_FOUND","Booking slot was not found in this workspace.",404);
   await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"local_business.booking_slot.status_updated","local_service_booking_slot",slotMatch[1]).run();
