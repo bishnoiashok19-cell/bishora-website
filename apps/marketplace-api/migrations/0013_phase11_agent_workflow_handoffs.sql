@@ -2,8 +2,7 @@
 -- Existing request rows are retained; the nullable key allows legacy rows.
 ALTER TABLE customer_vertical_requests ADD COLUMN idempotency_key TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_vertical_requests_tenant_idempotency
-  ON customer_vertical_requests(tenant_id, idempotency_key)
-  WHERE idempotency_key IS NOT NULL;
+  ON customer_vertical_requests(tenant_id, idempotency_key);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_vertical_requests_tenant_id
   ON customer_vertical_requests(tenant_id, id);
