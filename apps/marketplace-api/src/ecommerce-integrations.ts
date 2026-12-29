@@ -78,7 +78,7 @@ function orderView(order:any){return {id:order.id,name:order.name,createdAt:orde
 async function verifiedOrder(env:EcommerceEnv,store:Store,orderName:string,email:string,postalCode:string){
  const searchName=orderName.replace(/[^a-zA-Z0-9#_-]/g,"").slice(0,40),normalized=email.trim().toLowerCase(),zip=postalCode.trim().toUpperCase().replace(/\s+/g,"");
  if(!searchName||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized)||zip.length<3||zip.length>16)throw new Error("ORDER_VERIFICATION_REQUIRED");
- const data=await shopify(env,store,ORDER_QUERY,{query:"name:"+searchName+" email:"+normalized});
+ const data=await shopify(env,store,ORDER_QUERY,{query:"name:"+searchName.replace(/^#/,"")});
  const nodes=data.orders?.nodes||[],order=nodes.find((x:any)=>String(x.name).replace(/^#/,"").toLowerCase()===searchName.replace(/^#/,"").toLowerCase()&&String(x.email||"").toLowerCase()===normalized&&String(x.shippingAddress?.zip||"").toUpperCase().replace(/\s+/g,"")===zip);
  if(!order)throw new Error("ORDER_NOT_FOUND_OR_VERIFICATION_FAILED");
  return order;
