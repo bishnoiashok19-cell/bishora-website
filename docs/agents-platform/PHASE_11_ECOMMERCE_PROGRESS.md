@@ -148,3 +148,5 @@ Do not mark E-commerce Agent as fully operational or enable public write actions
 Implemented source: webhook processing and order projections; bounded retries; public e-commerce AI chat with encrypted transcripts; server-side Agent Runtime wiring; verified multi-provider order-status tool; staff handoff for cancellation/return/refund requests; Magento, BigCommerce and custom-store adapter connection/product/order APIs; migration 0022; docs and route mounting.
 
 Pending: owner secrets and real store credentials, provider/WhatsApp/Resend live setup, migrations 0019–0022, custom API contract confirmation, consolidated automated and end-to-end testing, production approval and deployment. No tests or production actions were performed.
+
+- Public chat frontend is now present at `/store-support/{tenantId}` and connected to the public session/message API through the marketplace API client.
