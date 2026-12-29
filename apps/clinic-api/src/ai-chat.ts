@@ -14,11 +14,13 @@ type ChatTurn = { direction: string; body: string };
 const SAFE_FALLBACK = "Aapka message clinic team ko mil gaya hai. Kripya staff ke reply ka intezar karein. Medical emergency mein chat ka intezar na karein.";
 const SAFETY_BOUNDARY = /(emergency|urgent|chest pain|breathless|difficulty breathing|bleeding|unconscious|suicid|fever|pain|symptom|medicine|medication|tablet|dose|diagnos|treatment|prescription|दर्द|बुखार|खून|सांस|दवा|गोली|इलाज|लक्षण|आपातकाल)/i;
 
-function localMidnightToUtc(date: string, timezone: string): Date | null {
+export function localMidnightToUtc(date: string, timezone: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const [year, month, day] = date.split("-").map(Number);
+  if (year < 1900 || year > 9999) return null;
   const target = Date.UTC(year, month - 1, day, 0, 0, 0);
-  if (!Number.isFinite(target)) return null;
+  const calendarDate = new Date(target);
+  if (!Number.isFinite(target) || calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== day) return null;
   const formatter = new Intl.DateTimeFormat("en-GB", {
     timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
@@ -40,7 +42,7 @@ function nextIsoDate(date: string): string {
   return next.toISOString().slice(0, 10);
 }
 
-function isSlotLookupInput(value: unknown): value is JsonValue {
+export function isSlotLookupInput(value: unknown): value is JsonValue {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
   if (Object.keys(record).some(key => !["date", "serviceName", "doctorName"].includes(key))) return false;
