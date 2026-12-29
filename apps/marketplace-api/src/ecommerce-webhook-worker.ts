@@ -23,7 +23,7 @@ export async function processEcommerceWebhookEvents(env:WorkerEnv,limit=25){
   const claim=await env.DB.prepare("UPDATE customer_ecommerce_webhook_events SET processing_status='failed',attempts=attempts+1,last_error_code=NULL WHERE id=? AND processing_status IN ('received','failed') AND attempts<8").bind(row.id).run();
   if(!claim.meta.changes)continue;
   try{
-   const payload=JSON.parse(row.payloadJson||"{}"),provider=row.provider as "shopify"|"woocommerce";
+   const payload=JSON.parse(await unseal(env,row.payloadJson)),provider=row.provider as "shopify"|"woocommerce";
    if((provider!=="shopify"&&provider!=="woocommerce")||!payload||typeof payload!=="object"||Array.isArray(payload))throw new Error("WEBHOOK_PAYLOAD_INVALID");
    const projected=orderProjection(provider,payload);
    if(!projected.orderId||!projected.orderNumber){await env.DB.prepare("UPDATE customer_ecommerce_webhook_events SET processing_status='ignored',processed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(row.id).run();ignored++;continue}
