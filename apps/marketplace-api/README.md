@@ -232,3 +232,27 @@ Authenticated workspace return endpoints:
 - `POST /api/customer/ecommerce/woocommerce/returns/:id/refund` — manager-only refund after approval, with an idempotency key.
 
 Refund execution is a real WooCommerce REST mutation when connected credentials permit it; do not invoke until a manager has reviewed the request and the consolidated verification pass is complete. WooCommerce webhook event processing into live order read models/notifications remains pending; signed event intake and persistence are implemented.
+
+
+### Public E-commerce AI chat and additional store adapters
+
+Migration `0022_phase11_ecommerce_runtime_and_adapters.sql` adds tenant-scoped order projections, encrypted public chat transcripts/session tokens and encrypted Magento, BigCommerce and custom-store credentials. It also adds bounded retry metadata to the verified webhook inbox.
+
+Public customer chat:
+- `POST /api/public/ecommerce/chat/sessions` with `{ "tenantId": "<active tenant id>" }` creates a short-lived opaque session only when the tenant has an active E-commerce Support Agent assignment and has enabled it with staff handoff.
+- `POST /api/public/ecommerce/chat/messages` with `{ "sessionId": "...", "token": "...", "message": "..." }` invokes the server-side Agent Runtime. The transcript is encrypted at rest.
+- Configure Worker secrets `PROVIDER_TOKEN_ENCRYPTION_KEY`, `AI_PROVIDER` (`openai` or `gemini`), `AI_MODEL`, and the matching `OPENAI_API_KEY` or `GEMINI_API_KEY`. No provider key is returned to the browser.
+- The runtime exposes a verified order-status tool for connected Shopify/WooCommerce and configured Magento/BigCommerce/custom adapters. Cancellation, return, refund and disputes are captured as tenant-scoped staff-handoff requests; the public AI never performs a refund or cancellation.
+
+Additional provider adapters (workspace manager only):
+- `GET /api/customer/ecommerce/adapters`
+- `POST /api/customer/ecommerce/adapters/magento`, `/bigcommerce`, or `/custom` with `baseUrl`, `accessToken`, and `storeHash` for BigCommerce.
+- `DELETE /api/customer/ecommerce/adapters/{provider}`
+- `POST /api/customer/ecommerce/adapters/{provider}/products/search`
+- `POST /api/customer/ecommerce/adapters/{provider}/orders/lookup` with order ID, billing email and postcode.
+
+Magento uses the Magento REST `/rest/V1` contract. BigCommerce uses the v2/v3 REST API with the store hash. The custom adapter expects the documented BISHORA-compatible `/health`, `/products?search=` and `/orders/{id}` endpoints. Provider-specific credentials are encrypted at rest; all calls reject redirects and require HTTPS.
+
+Verified Shopify and WooCommerce webhook inbox events are processed by the scheduled worker into tenant-scoped order snapshots. Cancellation events enqueue customer notifications into the existing email/WhatsApp outbox. Processing retries are bounded (8 attempts) and retain only a safe error code. The scheduled worker then delivers queued notifications when the relevant provider configuration is available.
+
+These are source-code implementations only. Apply migration 0022, configure owner-controlled secrets, connect real stores and verify the custom adapter contract during the consolidated test/approval window. No live store, refund, notification or production database action is performed by these source changes.
