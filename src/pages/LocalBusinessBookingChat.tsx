@@ -22,7 +22,7 @@ export default function LocalBusinessBookingChat() {
       .then((created) => {
         if (!active) return;
         setSession(created);
-        setMessages([{ role: 'assistant', text: `नमस्ते! मैं ${created.tenantName} का AI Service Booking Assistant Assistant हूँ। आप अपने सर्विस, उपलब्ध समय और बुकिंग के बारे में पूछ सकते हैं।` }]);
+        setMessages([{ role: 'assistant', text: `नमस्ते! मैं ${created.tenantName} का AI Booking Assistant हूँ। आप अपने सर्विस, उपलब्ध समय और बुकिंग के बारे में पूछ सकते हैं।` }]);
       })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Chat is currently unavailable.'); })
       .finally(() => { if (active) setStarting(false); });
@@ -54,8 +54,8 @@ export default function LocalBusinessBookingChat() {
         <header className="flex items-center gap-3 bg-ink-950 px-5 py-5 text-white sm:px-7">
           <span className="flex size-11 items-center justify-center rounded-2xl bg-brand-500/20 text-brand-200"><MessageCircle className="size-5" /></span>
           <div className="min-w-0 flex-1">
-            <h1 className="font-bold">Customer Support</h1>
-            <p className="text-xs text-ink-300">{session?.tenantName || 'BISHORA AI Assistant'} · AI support with staff handoff</p>
+            <h1 className="font-bold">Service Booking</h1>
+            <p className="text-xs text-ink-300">{session?.tenantName || 'BISHORA AI Assistant'} · AI booking with staff confirmation</p>
           </div>
           <ShieldCheck className="size-5 shrink-0 text-brand-300" aria-label="Secure support session" />
         </header>
