@@ -197,6 +197,6 @@ Routes:
 - `POST /api/customer/ecommerce/returns/:returnId/submit`
 - `POST /api/customer/ecommerce/returns/:returnId/refund`
 
-Required Shopify custom-app scopes: `read_products`, `read_orders`, `write_orders`, `read_returns`, `write_returns`. Configure the existing Resend and WhatsApp Worker secrets/templates to deliver the E-commerce notification outbox. Set `PROVIDER_TOKEN_ENCRYPTION_KEY` as a Worker secret (32+ characters). `SHOPIFY_API_VERSION` defaults to `2025-10`.
+Required Shopify custom-app scopes: `read_products`, `read_orders`, `write_orders`, `read_returns`, `write_returns`. Configure the existing Resend and WhatsApp Worker secrets/templates to deliver the E-commerce notification outbox. Set `PROVIDER_TOKEN_ENCRYPTION_KEY` as a Worker secret (32+ characters). `SHOPIFY_API_VERSION` defaults to `2026-10`.
 
 Implementation boundary: Shopify credentials, merchant installation/consent, D1 migration, live provider calls, deployment and production enablement remain owner/environment steps. No store is connected, no migration has been applied, and no tests/typechecks/builds were run. The overall public customer chat/model runtime is still a separate platform wiring task; return status notifications beyond Shopify's native cancellation/refund notifications are not yet integrated.
