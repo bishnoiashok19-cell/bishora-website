@@ -23,6 +23,7 @@ async function wooRequest(env:WooEnv,store:WooStore,path:string,method="GET",pay
  if(!response.ok)throw new Error("WOOCOMMERCE_REQUEST_REJECTED");
  return response.status===204?null:await response.json();
 }
+async function digest(value:string){return [...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(value)))].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function audit(env:WooEnv,p:WooPrincipal,action:string,resource:string){await env.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(id("aud"),p.tenantId,p.userId,action,"woocommerce",resource).run()}
 function providerFail(cause:unknown){const code=cause instanceof Error?cause.message:"";if(code==="PROVIDER_ENCRYPTION_NOT_CONFIGURED")return fail(code,"Configure PROVIDER_TOKEN_ENCRYPTION_KEY as a Worker secret (32+ characters).",503);if(code==="WOOCOMMERCE_AUTH_FAILED")return fail(code,"WooCommerce rejected the REST API credentials. Check the key permissions.",502);if(code==="WOOCOMMERCE_TEMPORARY_FAILURE")return fail(code,"WooCommerce is temporarily unavailable. Retry later.",503);return fail("WOOCOMMERCE_PROVIDER_ERROR","The WooCommerce store could not complete this request.",502)}
 export async function handleWooCommerceRoutes(req:Request,env:WooEnv,p:WooPrincipal,canRead:boolean,canConfigure:boolean):Promise<Response|null>{
@@ -76,5 +77,75 @@ export async function handleWooCommerceRoutes(req:Request,env:WooEnv,p:WooPrinci
    await env.DB.prepare("UPDATE customer_woocommerce_action_log SET status='succeeded',result_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify({orderId:result.id,status:result.status}),actionId).run();await audit(env,p,"ecommerce.woocommerce.order.cancelled",String(order.id));return out({cancelled:true,orderId:result.id,status:result.status});
   }catch(cause){return providerFail(cause)}
  }
+
+ // Customer return intake: verify ownership against the live WooCommerce order.
+ if(path==="/api/customer/ecommerce/woocommerce/returns"&&method==="POST"){
+  if(!canRead)return fail("FORBIDDEN","Return request access denied.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  const orderId=clean(b?.orderId,30),email=clean(b?.email,180).toLowerCase(),postcode=clean(b?.postcode,20).toUpperCase().replace(/\\s+/g,""),reason=clean(b?.reason,80),note=clean(b?.note,500),key=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  const items=Array.isArray(b?.items)?b.items:[],cleanItems=items.map((x:any)=>({itemId:String(x?.itemId||""),quantity:Number(x?.quantity)}));
+  if(!b||Object.keys(b).some(k=>!["orderId","email","postcode","reason","note","items","idempotencyKey"].includes(k))||!/^[0-9]+$/.test(orderId)||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||postcode.length<3||reason.length<3||key.length<8||cleanItems.length<1||cleanItems.length>20||cleanItems.some(x=>!/^\\d+$/.test(x.itemId)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>100))return fail("VALIDATION_ERROR","Verified order details, a reason, one or more valid line items and an idempotency key are required.",400);
+  try{
+   const prior=await env.DB.prepare("SELECT id,status,order_id AS orderId FROM customer_woocommerce_return_requests WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,key).first<any>();
+   if(prior)return out({created:false,replayed:true,returnRequest:{id:prior.id,status:prior.status,orderId:prior.orderId}});
+   const order=await wooRequest(env,store,"orders/"+encodeURIComponent(orderId));
+   if(String(order.id)!==orderId||String(order.billing?.email||"").toLowerCase()!==email||String(order.billing?.postcode||"").toUpperCase().replace(/\\s+/g,"")!==postcode)return fail("ORDER_NOT_FOUND","No matching order was found for those verification details.",404);
+   if(!["completed","processing"].includes(String(order.status)))return fail("ORDER_NOT_RETURNABLE","Only completed or processing orders can be submitted for return review.",409);
+   const selected=[] as Array<{itemId:string;productId:number;name:string;quantity:number;refundAmount:string}>;
+   for(const item of cleanItems){
+    const line=(order.line_items||[]).find((x:any)=>String(x.id)===item.itemId);
+    if(!line||item.quantity>Number(line.quantity||0)-Number(line.refunded_quantity||0))return fail("RETURN_QUANTITY_INVALID","A requested item or quantity is not eligible for return.",409);
+    const lineTotal=Number(line.total||0),remaining=Number(line.quantity||0)-Number(line.refunded_quantity||0);
+    if(!Number.isFinite(lineTotal)||remaining<1)return fail("RETURN_AMOUNT_UNAVAILABLE","The eligible return amount could not be verified.",409);
+    selected.push({itemId:item.itemId,productId:Number(line.product_id||0),name:String(line.name||"").slice(0,160),quantity:item.quantity,refundAmount:(lineTotal/remaining*item.quantity).toFixed(2)});
+   }
+   const returnId=id("wooret");
+   await env.DB.prepare("INSERT INTO customer_woocommerce_return_requests(id,tenant_id,order_id,order_number,customer_email_hash,items_json,reason,customer_note,status,idempotency_key,created_by) VALUES(?,?,?,?,?,?,?,?,'requested',?,?)").bind(returnId,p.tenantId,orderId,String(order.number||orderId),await digest(email),JSON.stringify(selected),reason,note,key,p.userId).run();
+   await audit(env,p,"ecommerce.woocommerce.return.requested",returnId);
+   return out({created:true,returnRequest:{id:returnId,status:"requested",orderId,orderNumber:order.number,items:selected.map(x=>({name:x.name,quantity:x.quantity})),reason}},201);
+  }catch(cause){return providerFail(cause)}
+ }
+ if(path==="/api/customer/ecommerce/woocommerce/returns"&&method==="GET"){
+  if(!canRead)return fail("FORBIDDEN","Return request access denied.",403);
+  const status=clean(url.searchParams.get("status"),20);
+  if(status&&!["requested","approved","rejected","refunded"].includes(status))return fail("VALIDATION_ERROR","Return status is invalid.",400);
+  const rows=status?await env.DB.prepare("SELECT id,order_id AS orderId,order_number AS orderNumber,items_json AS items,reason,customer_note AS customerNote,status,created_at AS createdAt,reviewed_at AS reviewedAt FROM customer_woocommerce_return_requests WHERE tenant_id=? AND status=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId,status).all<any>():await env.DB.prepare("SELECT id,order_id AS orderId,order_number AS orderNumber,items_json AS items,reason,customer_note AS customerNote,status,created_at AS createdAt,reviewed_at AS reviewedAt FROM customer_woocommerce_return_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId).all<any>();
+  return out({returns:rows.results.map((x:any)=>({...x,items:JSON.parse(x.items||"[]")}))});
+ }
+ const reviewReturn=path.match(/^\\/api\\/customer\\/ecommerce\\/woocommerce\\/returns\\/([A-Za-z0-9_-]+)$/);
+ if(reviewReturn&&method==="PATCH"){
+  if(!canConfigure||!manager(p.role))return fail("FORBIDDEN","Only workspace managers can approve or reject returns.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,status=clean(b?.status,20);
+  if(!b||Object.keys(b).some(k=>k!=="status")||!["approved","rejected"].includes(status))return fail("VALIDATION_ERROR","Return status must be approved or rejected.",400);
+  const changed=await env.DB.prepare("UPDATE customer_woocommerce_return_requests SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='requested'").bind(status,p.userId,p.tenantId,reviewReturn[1]).run();
+  if(!changed.meta.changes)return fail("RETURN_NOT_FOUND_OR_REVIEWED","Return request was not found or already reviewed.",404);
+  await audit(env,p,"ecommerce.woocommerce.return."+status,reviewReturn[1]);return out({updated:true,status});
+ }
+ const refundReturn=path.match(/^\\/api\\/customer\\/ecommerce\\/woocommerce\\/returns\\/([A-Za-z0-9_-]+)\\/refund$/);
+ if(refundReturn&&method==="POST"){
+  if(!canConfigure||!manager(p.role))return fail("FORBIDDEN","Only workspace managers can issue WooCommerce refunds.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,key=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  if(!b||Object.keys(b).some(k=>k!=="idempotencyKey")||key.length<8)return fail("IDEMPOTENCY_KEY_REQUIRED","A unique idempotency key of at least 8 characters is required.",400);
+  try{
+   const prior=await env.DB.prepare("SELECT id,status,refund_id AS refundId,result_json AS result FROM customer_woocommerce_refund_actions WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,key).first<any>();
+   if(prior)return out({refunded:prior.status==="succeeded",replayed:true,refundId:prior.refundId||null,result:JSON.parse(prior.result||"{}")});
+   const row=await env.DB.prepare("SELECT id,order_id AS orderId,items_json AS items,reason,status FROM customer_woocommerce_return_requests WHERE tenant_id=? AND id=?").bind(p.tenantId,refundReturn[1]).first<any>();
+   if(!row)return fail("RETURN_NOT_FOUND","Return request not found.",404);
+   if(row.status!=="approved")return fail("RETURN_NOT_APPROVED","A manager must approve this return before issuing a refund.",409);
+   const items=JSON.parse(row.items||"[]") as Array<{itemId:string;quantity:number;refundAmount:string}>,amount=items.reduce((sum,x)=>sum+Number(x.refundAmount),0);
+   if(!Number.isFinite(amount)||amount<=0)return fail("REFUND_AMOUNT_UNAVAILABLE","A safe refund amount could not be calculated.",409);
+   const actionId=id("woorefnd");
+   await env.DB.prepare("INSERT INTO customer_woocommerce_refund_actions(id,tenant_id,return_id,order_id,idempotency_key,status,created_by) VALUES(?,?,?,?,?,'started',?)").bind(actionId,p.tenantId,row.id,row.orderId,key,p.userId).run();
+   const result=await wooRequest(env,store,"orders/"+encodeURIComponent(row.orderId)+"/refunds","POST",{amount:amount.toFixed(2),reason:"Approved BISHORA return: "+String(row.reason).slice(0,80),line_items:items.map(x=>({id:Number(x.itemId),quantity:x.quantity,refund_total:x.refundAmount})),api_refund:true});
+   if(!result?.id)throw new Error("WOOCOMMERCE_REFUND_REJECTED");
+   await env.DB.batch([
+    env.DB.prepare("UPDATE customer_woocommerce_refund_actions SET status='succeeded',refund_id=?,result_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(String(result.id),JSON.stringify({amount:amount.toFixed(2),currency:result.currency||null}),actionId),
+    env.DB.prepare("UPDATE customer_woocommerce_return_requests SET status='refunded',refund_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='approved'").bind(String(result.id),p.tenantId,row.id),
+   ]);
+   await audit(env,p,"ecommerce.woocommerce.refund.created",row.id);
+   return out({refunded:true,refundId:result.id,amount:amount.toFixed(2),currency:result.currency||null});
+  }catch(cause){return providerFail(cause)}
+ }
+
  return null;
 }
