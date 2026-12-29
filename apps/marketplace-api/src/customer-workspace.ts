@@ -235,8 +235,9 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
     payload:body.payload as Record<string,unknown>,idempotencyKey,
    });
    if(result.mode!=="request")return err("WORKFLOW_RESULT_INVALID","The request workflow did not return a request receipt.",500);
-   if(result.request.created)await audit(env,p,"agent.workflow.request_received","vertical_request",result.request.id);
-   return out({created:result.request.created,requestId:result.request.id,status:result.request.status,handoffId:result.handoffId,externalActionTaken:false},result.request.created?201:200);
+   const requestResult=result as Extract<import("../../agent-runtime/src/vertical-workflows.js").VerticalWorkflowResult,{mode:"request"}>;
+   if(requestResult.request.created)await audit(env,p,"agent.workflow.request_received","vertical_request",requestResult.request.id);
+   return out({created:requestResult.request.created,requestId:requestResult.request.id,status:requestResult.request.status,handoffId:requestResult.handoffId,externalActionTaken:false},requestResult.request.created?201:200);
   }catch(cause){
    const code=cause instanceof Error?cause.message:"";
    if(["REQUEST_TYPE_NOT_ALLOWED_FOR_VERTICAL","REQUEST_FIELD_NOT_ALLOWED","REQUEST_FIELD_TYPE_INVALID","REQUEST_FIELD_LENGTH_INVALID","REQUEST_DETAILS_REQUIRED","IDEMPOTENCY_KEY_INVALID"].includes(code))return err("VALIDATION_ERROR","The request type or fields are not allowed for this agent.",400);
