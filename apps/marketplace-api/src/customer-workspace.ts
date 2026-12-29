@@ -1,6 +1,7 @@
 import { createOperationalAgentDefinitions } from "../../agent-runtime/src/vertical-workflows.js";
 import type { AgentRole, AgentSession } from "../../agent-runtime/src/index.js";
 import { createMarketplaceVerticalWorkflowService } from "./vertical-workflow-store.js";
+import { handleRealEstateViewingRoutes } from "./real-estate-viewings.js";
 
 type CustomerEnv = { DB:D1Database; KNOWLEDGE_BUCKET?:R2Bucket; FIREBASE_PROJECT_ID?:string };
 type Claims={sub:string;email:string;email_verified?:boolean;name?:string;aud:string;iss:string;exp:number;iat:number;auth_time:number};
@@ -91,6 +92,8 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  }
  const p=await principal(req,env);if(!p)return err("WORKSPACE_AUTH_REQUIRED","Sign in and select an active workspace.",401);
  const allowed=(permission:string)=>perms[p.role].includes(permission);
+ const viewingResponse=await handleRealEstateViewingRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
+ if(viewingResponse)return viewingResponse;
  if(path==="/api/customer/profile"&&method==="GET"){if(!allowed("profile:read"))return err("FORBIDDEN","Profile read is not allowed.",403);const profile=await env.DB.prepare("SELECT id AS tenantId,business_name AS businessName,business_type AS businessType,contact_email AS contactEmail,contact_phone AS contactPhone,timezone,locale,created_at AS createdAt,updated_at AS updatedAt FROM customer_tenants WHERE id=?").bind(p.tenantId).first();return out({profile})}
  if(path==="/api/customer/profile"&&method==="PATCH"){if(!allowed("profile:write"))return err("FORBIDDEN","Profile update is not allowed.",403);const b=await req.json().catch(()=>null) as Record<string,unknown>|null,n=str(b?.businessName,140),t=str(b?.businessType,80),e=str(b?.contactEmail,180).toLowerCase(),ph=str(b?.contactPhone,30),tz=str(b?.timezone,80),loc=str(b?.locale,20);if(n.length<2||!t||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)||(ph&&!/^\+?[0-9 ()-]{7,20}$/.test(ph))||!tz||!loc)return err("VALIDATION_ERROR","Profile fields are invalid.",400);await env.DB.prepare("UPDATE customer_tenants SET business_name=?,business_type=?,contact_email=?,contact_phone=?,timezone=?,locale=?,updated_at=? WHERE id=?").bind(n,t,e,ph||null,tz,loc,new Date().toISOString(),p.tenantId).run();await audit(env,p,"profile.updated","business_profile",p.tenantId);return out({updated:true})}
  if(path==="/api/customer/agents"&&method==="GET"){if(!allowed("agents:read"))return err("FORBIDDEN","Agent access denied.",403);const agents=await env.DB.prepare("SELECT agent_slug AS agentId,agent_version AS agentVersion,display_name AS displayName,status,assigned_at AS assignedAt FROM customer_purchased_agents WHERE tenant_id=?").bind(p.tenantId).all();return out({agents:agents.results})}
