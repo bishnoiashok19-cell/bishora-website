@@ -141,3 +141,10 @@ Do not mark E-commerce Agent as fully operational or enable public write actions
 - Public E-commerce customer chat and model runtime composition: pending.
 - Magento/BigCommerce/custom adapters: pending.
 - Migrations 0019–0021 and consolidated testing: pending; do not apply or test until the owner-requested combined verification window.
+
+
+## 29 December 2026 source-development status update
+
+Implemented source: webhook processing and order projections; bounded retries; public e-commerce AI chat with encrypted transcripts; server-side Agent Runtime wiring; verified multi-provider order-status tool; staff handoff for cancellation/return/refund requests; Magento, BigCommerce and custom-store adapter connection/product/order APIs; migration 0022; docs and route mounting.
+
+Pending: owner secrets and real store credentials, provider/WhatsApp/Resend live setup, migrations 0019–0022, custom API contract confirmation, consolidated automated and end-to-end testing, production approval and deployment. No tests or production actions were performed.
