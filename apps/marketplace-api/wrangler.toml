@@ -20,4 +20,4 @@ binding = "KNOWLEDGE_BUCKET"
 bucket_name = "bishora-customer-knowledge"
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["*/5 * * * *"]
