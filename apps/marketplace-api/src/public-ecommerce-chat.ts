@@ -58,6 +58,20 @@ async function orderLookup(env:ChatEnv,tenantId:string,input:Record<string,unkno
   if(String(order.billing?.email||"").toLowerCase()!==email||String(order.billing?.postcode||"").toUpperCase().replace(/\s+/g,"")!==postcode)throw new Error("ORDER_NOT_FOUND_OR_VERIFICATION_FAILED");
   return {provider:"woocommerce",orderNumber:order.number,status:order.status,estimatedDeliveryAt:null,tracking:[]};
  }
+ const adapter=await env.DB.prepare("SELECT provider,base_url AS baseUrl,encrypted_credentials AS credentials FROM customer_ecommerce_adapter_connections WHERE tenant_id=? AND status='connected' ORDER BY CASE provider WHEN 'magento' THEN 1 WHEN 'bigcommerce' THEN 2 ELSE 3 END LIMIT 1").bind(tenantId).first<any>();
+ if(adapter){
+  const credentials=JSON.parse(await unseal(env,adapter.credentials)) as Record<string,string>;
+  let endpoint="",headers:Record<string,string>={accept:"application/json"};
+  if(adapter.provider==="magento"){endpoint=adapter.baseUrl+"/rest/V1/orders/"+encodeURIComponent(orderId);headers.authorization="Bearer "+credentials.accessToken}
+  else if(adapter.provider==="bigcommerce"){endpoint=adapter.baseUrl+"/stores/"+encodeURIComponent(credentials.storeHash)+"/v2/orders/"+encodeURIComponent(orderId);headers["X-Auth-Token"]=credentials.accessToken}
+  else{endpoint=adapter.baseUrl+"/orders/"+encodeURIComponent(orderId);headers.authorization="Bearer "+credentials.accessToken}
+  const response=await fetch(endpoint,{headers,redirect:"error"});if(!response.ok)throw new Error(response.status===404?"ORDER_NOT_FOUND_OR_VERIFICATION_FAILED":"STORE_LOOKUP_TEMPORARILY_UNAVAILABLE");
+  const data=await response.json() as any,order=data.data||data;
+  const billingEmail=String(adapter.provider==="magento"?order.customer_email:adapter.provider==="bigcommerce"?order.billing_address?.email:order.billing?.email||"").toLowerCase();
+  const billingPostcode=String(adapter.provider==="magento"?order.billing_address?.postcode:adapter.provider==="bigcommerce"?order.billing_address?.zip:order.billing?.postcode||"").toUpperCase().replace(/\\s+/g,"");
+  if(billingEmail!==email||billingPostcode!==postcode)throw new Error("ORDER_NOT_FOUND_OR_VERIFICATION_FAILED");
+  return {provider:adapter.provider,orderNumber:order.increment_id||order.order_number||order.number,status:order.status||order.status_id,estimatedDeliveryAt:null,tracking:[]};
+ }
  throw new Error("ECOMMERCE_STORE_NOT_CONNECTED");
 }
 function safeInput(value:unknown):value is JsonValue{return isObject(value)&&Object.keys(value).every(k=>["orderId","email","postcode","requestType","orderReference","supportReason","productReference","issueSummary","contact"].includes(k))&&Object.values(value).every(v=>typeof v==="string"||typeof v==="number"||typeof v==="boolean"||v===null)}
