@@ -146,3 +146,28 @@ An hourly Worker scheduled handler now runs source-level billing housekeeping: e
 Migration `0007_atomic_message_quotas.sql` creates monthly usage counters and an idempotent reservation ledger. The trusted internal API uses an atomic D1 upsert so concurrent reservations cannot take the counter above the plan's `monthlyMessages` entitlement. A denied reservation returns HTTP 429. The API fails closed if the plan quota is missing or invalid.
 
 The Marketplace API and Agent Runtime currently use separate D1 bindings. The endpoint is implemented, but the runtime-to-marketplace service binding/caller is not yet connected. Do not mark monthly message quota end-to-end complete until that host integration and tests are in place. Configure `BILLING_INTERNAL_TOKEN` as a Worker secret; never put it in `[vars]`, browser code, or source control.
+
+
+## Phase 11 — Restaurant provider integrations (source implementation)
+
+Restaurant reservation notifications and calendar synchronization are now implemented as tenant-scoped provider workflows.
+
+- Migration `0017_phase11_restaurant_notification_outbox.sql` creates the durable email/WhatsApp outbox.
+- Migration `0018_phase11_restaurant_provider_integrations.sql` creates encrypted tenant provider connections, single-use OAuth state, calendar sync jobs and external event mappings.
+- `src/restaurant-integrations.ts` implements Resend email, Meta WhatsApp Cloud API, Google Calendar OAuth/API, Microsoft Graph OAuth/API, AES-GCM token storage, retry/backoff and blocked-job recovery.
+- `src/restaurant-reservations.ts` enqueues notifications on request/status changes and calendar sync jobs on confirmation/rejection/cancellation.
+- `src/index.ts` runs the provider worker from the scheduled handler. Wrangler cron is configured for every five minutes.
+- `src/customer-workspace.ts` exposes authenticated tenant integration management routes.
+- `src/pages/CustomerDashboard.tsx` provides Google/Outlook connect controls, WhatsApp token connection and provider status.
+
+Workspace integration routes:
+- `GET /api/customer/integrations`
+- `POST /api/customer/integrations/google_calendar/connect`
+- `POST /api/customer/integrations/microsoft_calendar/connect`
+- `POST /api/customer/integrations/whatsapp`
+- `DELETE /api/customer/integrations/:provider`
+- OAuth callback: `GET /api/integrations/oauth/callback`
+
+Required server-side configuration and WhatsApp template contract are documented in `docs/agents-platform/PHASE_11_RESTAURANT_PROVIDER_SETUP.md`. Configure provider secrets as Worker secrets; do not commit them or place them in browser code.
+
+Implementation boundary: provider credentials, OAuth application registration, Meta template approval, customer consent, migrations, deployment and live provider delivery are environment/owner operations. No provider is connected by code changes alone. The migration files have not been applied, no production data was changed, and no tests/typechecks/builds were run during this implementation pass.
