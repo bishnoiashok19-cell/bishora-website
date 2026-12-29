@@ -5,6 +5,7 @@ import { handleRestaurantOAuthCallback, processRestaurantIntegrations } from "./
 import { handleShopifyWebhook, processEcommerceNotifications } from "./ecommerce-integrations.js";
 import { handleWooCommerceWebhook } from "./woocommerce-integrations.js";
 import { processEcommerceWebhookEvents } from "./ecommerce-webhook-worker.js";
+import { handlePublicEcommerceChat } from "./public-ecommerce-chat.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -30,6 +31,10 @@ interface Env {
   MICROSOFT_OAUTH_REDIRECT_URI?: string;
   SHOPIFY_API_VERSION?: string;
   SHOPIFY_WEBHOOK_SECRET?: string;
+  OPENAI_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  AI_PROVIDER?: string;
+  AI_MODEL?: string;
 }
 type JsonRecord = Record<string, unknown>;
 const DEMO_AGENTS = new Set(["clinic-ai-agent", "sales-lead-agent", "real-estate-agent", "restaurant-agent", "ecommerce-support-agent"]);
@@ -182,6 +187,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (opsIngest) return opsIngest;
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "bishora-marketplace-api", environment: env.APP_ENV || "unknown" });
+  const publicEcommerceChat = await handlePublicEcommerceChat(request, env);
+  if (publicEcommerceChat) return publicEcommerceChat;
   if (url.pathname === "/api/public/demo/sessions" && request.method === "POST") {
     if (!await rateLimit(request, env, "demo-session", 30)) return fail("RATE_LIMITED", "Too many demo sessions. Try again tomorrow.", 429);
     const body = await parseBody(request);
