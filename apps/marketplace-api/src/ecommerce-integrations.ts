@@ -32,10 +32,9 @@ async function shopify(env:EcommerceEnv,store:Store,query:string,variables:Recor
  return body.data||{};
 }
 function providerError(cause:unknown){const code=cause instanceof Error?cause.message:"";if(code==="PROVIDER_ENCRYPTION_NOT_CONFIGURED")return error("PROVIDER_ENCRYPTION_NOT_CONFIGURED","Set PROVIDER_TOKEN_ENCRYPTION_KEY (32+ characters) before connecting a store.",503);if(code==="SHOPIFY_AUTH_FAILED")return error("SHOPIFY_AUTH_FAILED","Shopify rejected the Admin API token. Reconnect the store with the required scopes.",502);if(code.startsWith("SHOPIFY_SCOPES_MISSING:"))return error("SHOPIFY_SCOPES_MISSING","Grant the missing Shopify Admin API scopes: "+code.slice("SHOPIFY_SCOPES_MISSING:".length)+".",403);if(code==="SHOPIFY_TEMPORARY_FAILURE")return error("SHOPIFY_TEMPORARY_FAILURE","Shopify is temporarily unavailable. Retry shortly.",503);return error("STORE_PROVIDER_ERROR","The connected store could not complete this request.",502)}
-async function verifyShopifyScopes(shopDomain:string,adminToken:string){
- const response=await fetch("https://"+shopDomain+"/admin/oauth/access_scopes.json",{headers:{"x-shopify-access-token":adminToken,"accept":"application/json"}});
- if(!response.ok)throw new Error(response.status===401||response.status===403?"SHOPIFY_AUTH_FAILED":"SHOPIFY_SCOPE_CHECK_FAILED");
- const body=await response.json() as {access_scopes?:Array<{handle?:string}>},granted=new Set((body.access_scopes||[]).map(x=>x.handle||""));
+async function verifyShopifyScopes(env:EcommerceEnv,store:Store){
+ const body=await shopify(env,store,"query BishoraAccessScopes{currentAppInstallation{accessScopes{handle}}}",{});
+ const granted=new Set((body.currentAppInstallation?.accessScopes||[]).map((x:any)=>x.handle||""));
  const required=["read_products","read_orders","write_orders","read_returns","write_returns"],missing=required.filter(x=>!granted.has(x));
  if(missing.length)throw new Error("SHOPIFY_SCOPES_MISSING:"+missing.join(","));
  return required;
@@ -108,7 +107,7 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
    const encrypted=await encrypt(env,token),probeStore:Store={tenantId:p.tenantId,shopDomain:domain,encryptedAdminToken:encrypted,apiVersion:version,status:"connected"};
    const probe=await shopify(env,probeStore,"query BishoraShopProbe{shop{name myshopifyDomain}}",{});
    if(!probe.shop?.myshopifyDomain)throw new Error("SHOPIFY_SHOP_VERIFICATION_FAILED");
-   const verifiedScopes=await verifyShopifyScopes(domain,token);
+   const verifiedScopes=await verifyShopifyScopes(env,probeStore);
    await env.DB.prepare("INSERT INTO customer_ecommerce_store_connections(id,tenant_id,shop_domain,encrypted_admin_token,api_version,scopes,status,connected_by) VALUES(?,?,?,?,?,?, 'connected',?) ON CONFLICT(tenant_id,provider) DO UPDATE SET shop_domain=excluded.shop_domain,encrypted_admin_token=excluded.encrypted_admin_token,api_version=excluded.api_version,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(makeId("estore"),p.tenantId,domain,encrypted,version,verifiedScopes.join(","),p.userId).run();
    await audit(env.DB,p,"ecommerce.store.connected","ecommerce_store",domain);return json({connected:true,shopDomain:domain,provider:"shopify"});
   }catch(cause){return providerError(cause)}
