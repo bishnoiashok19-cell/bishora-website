@@ -220,10 +220,10 @@ export async function handleShopifyWebhook(req:Request,env:EcommerceEnv):Promise
  if(!verified)return error("WEBHOOK_SIGNATURE_INVALID","Shopify webhook signature verification failed.",401);
  let payload:any;try{payload=JSON.parse(raw)}catch{return error("INVALID_JSON","Webhook body must be valid JSON.",400)}
  if(!payload||typeof payload!=="object"||Array.isArray(payload))return error("INVALID_WEBHOOK","Webhook payload must be an object.",400);
- const serialised=JSON.stringify(payload);if(serialised.length>30000)return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the accepted limit.",413);
+ const serialised=JSON.stringify(payload);if(serialised.length>30000)return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the accepted limit.",413);const encryptedPayload=await encrypt(env,serialised);
  const store=await env.DB.prepare("SELECT tenant_id AS tenantId FROM customer_ecommerce_store_connections WHERE shop_domain=? AND status='connected'").bind(shop).first<{tenantId:string}>();
  if(!store)return error("STORE_NOT_CONNECTED","No active BISHORA tenant is connected to this Shopify shop.",404);
  const eventKey=eventId.slice(0,200);
- await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_webhook_events(id,tenant_id,provider,external_event_id,topic,payload_json,processing_status) VALUES(?,?,'shopify',?,?,?,'received')").bind(makeId("wh"),store.tenantId,eventKey,topic,serialised).run();
+ await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_webhook_events(id,tenant_id,provider,external_event_id,topic,payload_json,processing_status) VALUES(?,?,'shopify',?,?,?,'received')").bind(makeId("wh"),store.tenantId,eventKey,topic,encryptedPayload).run();
  return json({accepted:true,duplicateSafe:true,topic});
 }
