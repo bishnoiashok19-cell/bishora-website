@@ -18,6 +18,7 @@ const AgentDetail = lazy(() => import('./pages/AgentDetail'));
 const AgentRequest = lazy(() => import('./pages/AgentRequest'));
 const CustomerDashboard = lazy(() => import('./pages/CustomerDashboard'));
 const StoreSupport = lazy(() => import('./pages/StoreSupport'));
+const LocalBusinessBookingChat = lazy(() => import('./pages/LocalBusinessBookingChat'));
 const ClinicWorkspace = lazy(() => import('./pages/ClinicWorkspace'));
 const PlatformAdmin = lazy(() => import('./pages/PlatformAdmin'));
 const Pricing = lazy(() => import('./pages/Pricing'));
@@ -66,6 +67,7 @@ export default function App() {
             <Route path="/agents/request" element={<AgentRequest />} />
             <Route path="/workspace" element={<CustomerDashboard />} />
             <Route path="/store-support/:tenantId" element={<StoreSupport />} />
+            <Route path="/book/:tenantId" element={<LocalBusinessBookingChat />} />
             <Route path="/clinic-workspace" element={<ClinicWorkspace />} />
             <Route path="/platform-admin" element={<PlatformAdmin />} />
             <Route path="/agents/:slug" element={<AgentDetail />} />
