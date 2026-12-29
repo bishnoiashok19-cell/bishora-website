@@ -141,6 +141,23 @@ async function sendCalendarEvent(env:IntegrationEnv,connection:Connection,reserv
  const data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({subject:summary,body:{contentType:"text",content:description},start:{dateTime:start,timeZone:graphTimeZone},end:{dateTime:end,timeZone:graphTimeZone},transactionId:"bishora-"+String(reservation.id)})}) as Record<string,unknown>|null;
  return typeof data?.id==="string"?data.id:null;
 }
+async function sendLocalBookingCalendarEvent(env:IntegrationEnv,connection:Connection,booking:Record<string,any>,eventType:"confirmed"|"cancelled",existingEventId:string|null){
+ const token=await refreshAccessToken(env,connection),start=String(booking.startsAt),end=String(booking.endsAt),summary="Service booking — "+String(booking.serviceName)+" · "+String(booking.customerName);
+ const description="Customer: "+booking.customerName+"\nContact: "+booking.contact+"\nService: "+booking.serviceName+"\nNotes: "+(booking.notes||"")+"\nBISHORA booking: "+booking.id;
+ if(connection.provider==="google_calendar"){
+  const base="https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  if(eventType==="cancelled"){if(existingEventId)await providerRequest(base+"/"+encodeURIComponent(existingEventId),token,{method:"DELETE"});return null}
+  const eventId=(await digest("bishora-local-booking-"+String(booking.id))).slice(0,32);
+  let data:Record<string,unknown>|null=null;
+  try{data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({id:eventId,summary,description,start:{dateTime:start,timeZone:booking.timezone||"Asia/Kolkata"},end:{dateTime:end,timeZone:booking.timezone||"Asia/Kolkata"},extendedProperties:{private:{bishoraLocalBookingId:String(booking.id)}}})}) as Record<string,unknown>|null}
+  catch(cause){if(!(cause instanceof Error)||cause.message!=="PROVIDER_CONFLICT")throw cause;data=await providerRequest(base+"/"+eventId,token) as Record<string,unknown>|null}
+  return typeof data?.id==="string"?data.id:null;
+ }
+ const base="https://graph.microsoft.com/v1.0/me/events",graphTimeZone=booking.timezone==="Asia/Kolkata"?"India Standard Time":booking.timezone||"UTC";
+ if(eventType==="cancelled"){if(existingEventId)await providerRequest(base+"/"+encodeURIComponent(existingEventId),token,{method:"DELETE"});return null}
+ const data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({subject:summary,body:{contentType:"text",content:description},start:{dateTime:start,timeZone:graphTimeZone},end:{dateTime:end,timeZone:graphTimeZone},transactionId:"bishora-local-"+String(booking.id)})}) as Record<string,unknown>|null;
+ return typeof data?.id==="string"?data.id:null;
+}
 function retryDelay(attempt:number){return Math.min(6*60*60,30*Math.pow(2,Math.max(0,attempt-1)))}
 export async function processRestaurantIntegrations(env:IntegrationEnv,limit=20):Promise<{notifications:number;calendar:number}>{
  let notifications=0,calendar=0;
@@ -165,6 +182,27 @@ export async function processRestaurantIntegrations(env:IntegrationEnv,limit=20)
    await env.DB.prepare("UPDATE customer_notification_outbox SET status=?,last_error_code=?,next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,code,"+"+retryDelay(claim.attempts)+" seconds",item.id).run();
   }
  }
+ const localDue=await env.DB.prepare("SELECT id,tenant_id AS tenantId,event_type AS eventType,channel,recipient,attempts FROM customer_local_business_notification_outbox WHERE ((((status IN ('queued','failed') AND attempts<8) OR status='blocked') AND next_attempt_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))) ORDER BY created_at LIMIT ?").bind(Math.min(Math.max(limit,1),50)).all<{id:string;tenantId:string;eventType:string;channel:string;recipient:string;attempts:number}>();
+ for(const item of localDue.results){
+  const claim=await env.DB.prepare("UPDATE customer_local_business_notification_outbox SET status='processing',attempts=CASE WHEN status='blocked' THEN attempts ELSE attempts+1 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (status IN ('queued','failed','blocked') OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))) RETURNING attempts").bind(item.id).first<{attempts:number}>();
+  if(!claim)continue;
+  try{
+   const payload=JSON.parse((await env.DB.prepare("SELECT payload_json AS payload FROM customer_local_business_notification_outbox WHERE id=?").bind(item.id).first<{payload:string}>())?.payload||"{}");
+   const booking=await env.DB.prepare("SELECT b.id,b.customer_name AS customerName,b.contact,b.notes,b.status,s.service_name AS serviceName,s.starts_at AS startsAt,s.ends_at AS endsAt,t.business_name AS businessName FROM customer_local_service_bookings b JOIN customer_local_service_booking_slots s ON s.tenant_id=b.tenant_id AND s.id=b.slot_id JOIN customer_tenants t ON t.id=b.tenant_id WHERE b.tenant_id=? AND b.id=?").bind(item.tenantId,String(payload.bookingId||"")).first<Record<string,any>>();
+   if(!booking)throw new Error("LOCAL_BOOKING_NOT_FOUND");
+   const label=item.eventType.split(".").pop()||"updated",message=[label,booking.businessName,booking.customerName,booking.serviceName,booking.startsAt,booking.contact].join("\n");
+   if(item.channel==="email")await sendEmail(env,item.recipient,"Local service booking "+label,message);
+   else{
+    const row=await env.DB.prepare("SELECT encrypted_access_token AS accessToken,account_id AS accountId,encrypted_refresh_token AS refreshToken FROM customer_provider_connections WHERE tenant_id=? AND provider='whatsapp' AND status='connected'").bind(item.tenantId).first<{accessToken:string|null;accountId:string|null;refreshToken:string|null}>();
+    if(!row)throw new Error("WHATSAPP_PROVIDER_NOT_CONNECTED");
+    await sendWhatsApp(env,{tenantId:item.tenantId,provider:"whatsapp",accessToken:row.accessToken,refreshToken:row.refreshToken,accountId:row.accountId},item.recipient,message);
+   }
+   await env.DB.prepare("UPDATE customer_local_business_notification_outbox SET status='sent',last_error_code=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(item.id).run();notifications++;
+  }catch(cause){
+   const code=cause instanceof Error?cause.message:"NOTIFICATION_DELIVERY_FAILED",blocked=["EMAIL_PROVIDER_NOT_CONFIGURED","WHATSAPP_PROVIDER_NOT_CONNECTED","WHATSAPP_TEMPLATE_NOT_CONFIGURED","PROVIDER_ENCRYPTION_NOT_CONFIGURED"].includes(code),status=blocked?"blocked":claim.attempts>=8?"failed":"queued";
+   await env.DB.prepare("UPDATE customer_local_business_notification_outbox SET status=?,last_error_code=?,next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,code,"+"+retryDelay(claim.attempts)+" seconds",item.id).run();
+  }
+ }
  const jobs=await env.DB.prepare("SELECT id,tenant_id AS tenantId,reservation_id AS reservationId,event_type AS eventType,attempts FROM customer_calendar_sync_jobs WHERE ((((status IN ('queued','failed') AND attempts<8) OR status='blocked') AND next_attempt_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))) ORDER BY created_at LIMIT ?").bind(Math.min(Math.max(limit,1),50)).all<{id:string;tenantId:string;reservationId:string;eventType:"confirmed"|"cancelled";attempts:number}>();
  for(const job of jobs.results){
   const claim=await env.DB.prepare("UPDATE customer_calendar_sync_jobs SET status='processing',attempts=CASE WHEN status='blocked' THEN attempts ELSE attempts+1 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (status IN ('queued','failed','blocked') OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))) RETURNING attempts").bind(job.id).first<{attempts:number}>();
@@ -184,6 +222,27 @@ export async function processRestaurantIntegrations(env:IntegrationEnv,limit=20)
   }catch(cause){
    const code=cause instanceof Error?cause.message:"CALENDAR_SYNC_FAILED",blocked=["CALENDAR_PROVIDER_NOT_CONNECTED","CALENDAR_OAUTH_NOT_CONFIGURED","PROVIDER_ENCRYPTION_NOT_CONFIGURED"].includes(code),status=blocked?"blocked":claim.attempts>=8?"failed":"queued";
    await env.DB.prepare("UPDATE customer_calendar_sync_jobs SET status=?,last_error_code=?,next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,code,"+"+retryDelay(claim.attempts)+" seconds",job.id).run();
+  }
+ }
+ const localJobs=await env.DB.prepare("SELECT id,tenant_id AS tenantId,booking_id AS bookingId,event_type AS eventType,attempts FROM customer_local_business_calendar_sync_jobs WHERE ((((status IN ('queued','failed') AND attempts<8) OR status='blocked') AND next_attempt_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:M:%fZ','now','-10 minutes'))) ORDER BY created_at LIMIT ?").bind(Math.min(Math.max(limit,1),50)).all<{id:string;tenantId:string;bookingId:string;eventType:"confirmed"|"cancelled";attempts:number}>();
+ for(const job of localJobs.results){
+  const claim=await env.DB.prepare("UPDATE customer_local_business_calendar_sync_jobs SET status='processing',attempts=CASE WHEN status='blocked' THEN attempts ELSE attempts+1 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (status IN ('queued','failed','blocked') OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))) RETURNING attempts").bind(job.id).first<{attempts:number}>();
+  if(!claim)continue;
+  try{
+   const booking=await env.DB.prepare("SELECT b.id,b.customer_name AS customerName,b.contact,b.notes,b.status,s.service_name AS serviceName,s.starts_at AS startsAt,s.ends_at AS endsAt,t.timezone FROM customer_local_service_bookings b JOIN customer_local_service_booking_slots s ON s.tenant_id=b.tenant_id AND s.id=b.slot_id JOIN customer_tenants t ON t.id=b.tenant_id WHERE b.tenant_id=? AND b.id=?").bind(job.tenantId,job.bookingId).first<Record<string,any>>();
+   if(!booking)throw new Error("LOCAL_BOOKING_NOT_FOUND");
+   const rows=await env.DB.prepare("SELECT provider,encrypted_access_token AS accessToken,encrypted_refresh_token AS refreshToken,account_id AS accountId FROM customer_provider_connections WHERE tenant_id=? AND provider IN ('google_calendar','microsoft_calendar') AND status='connected'").bind(job.tenantId).all<{provider:"google_calendar"|"microsoft_calendar";accessToken:string|null;refreshToken:string|null;accountId:string|null}>();
+   if(!rows.results.length)throw new Error("CALENDAR_PROVIDER_NOT_CONNECTED");
+   for(const row of rows.results){
+    const existing=await env.DB.prepare("SELECT external_event_id AS externalEventId FROM customer_local_business_calendar_sync_events WHERE tenant_id=? AND booking_id=? AND provider=?").bind(job.tenantId,job.bookingId,row.provider).first<{externalEventId:string|null}>();
+    const externalId=await sendLocalBookingCalendarEvent(env,{tenantId:job.tenantId,provider:row.provider,accessToken:row.accessToken,refreshToken:row.refreshToken,accountId:row.accountId},booking,job.eventType,existing?.externalEventId||null);
+    if(job.eventType==="confirmed"&&externalId)await env.DB.prepare("INSERT INTO customer_local_business_calendar_sync_events(id,tenant_id,booking_id,provider,external_event_id) VALUES(?,?,?,?,?) ON CONFLICT(tenant_id,booking_id,provider) DO UPDATE SET external_event_id=excluded.external_event_id,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(id("lbcal"),job.tenantId,job.bookingId,row.provider,externalId).run();
+    if(job.eventType==="cancelled")await env.DB.prepare("DELETE FROM customer_local_business_calendar_sync_events WHERE tenant_id=? AND booking_id=? AND provider=?").bind(job.tenantId,job.bookingId,row.provider).run();
+   }
+   await env.DB.prepare("UPDATE customer_local_business_calendar_sync_jobs SET status='sent',last_error_code=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(job.id).run();calendar++;
+  }catch(cause){
+   const code=cause instanceof Error?cause.message:"CALENDAR_SYNC_FAILED",blocked=["CALENDAR_PROVIDER_NOT_CONNECTED","CALENDAR_OAUTH_NOT_CONFIGURED","PROVIDER_ENCRYPTION_NOT_CONFIGURED"].includes(code),status=blocked?"blocked":claim.attempts>=8?"failed":"queued";
+   await env.DB.prepare("UPDATE customer_local_business_calendar_sync_jobs SET status=?,last_error_code=?,next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,code,"+"+retryDelay(claim.attempts)+" seconds",job.id).run();
   }
  }
  return {notifications,calendar};
