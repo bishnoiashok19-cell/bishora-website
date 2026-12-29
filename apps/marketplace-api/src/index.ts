@@ -6,6 +6,7 @@ import { handleShopifyWebhook, processEcommerceNotifications } from "./ecommerce
 import { handleWooCommerceWebhook } from "./woocommerce-integrations.js";
 import { processEcommerceWebhookEvents } from "./ecommerce-webhook-worker.js";
 import { handlePublicEcommerceChat } from "./public-ecommerce-chat.js";
+import { handlePublicLocalBusinessChat } from "./public-local-business-chat.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -189,6 +190,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/health" && request.method === "GET") return json({ ok: true, service: "bishora-marketplace-api", environment: env.APP_ENV || "unknown" });
   const publicEcommerceChat = await handlePublicEcommerceChat(request, env);
   if (publicEcommerceChat) return publicEcommerceChat;
+  const publicLocalBusinessChat = await handlePublicLocalBusinessChat(request, env);
+  if (publicLocalBusinessChat) return publicLocalBusinessChat;
   if (url.pathname === "/api/public/demo/sessions" && request.method === "POST") {
     if (!await rateLimit(request, env, "demo-session", 30)) return fail("RATE_LIMITED", "Too many demo sessions. Try again tomorrow.", 429);
     const body = await parseBody(request);
