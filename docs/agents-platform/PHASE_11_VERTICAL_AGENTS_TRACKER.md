@@ -215,3 +215,32 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - GitHub Actions run is pending at the time this entry was written. Do not mark this item CI-passed until the run completes successfully.
 - Migration `0015_phase11_real_estate_viewing_planner.sql` is source-only and has not been applied to any database.
 - No production database migration, deployment, or `main` branch change was made.
+
+
+## Item 6 — Local Business Booking Workflow (source implementation, 2026-12-29)
+
+### Added in this implementation slice
+- Added Marketplace migration `0023_phase11_local_business_booking_workflow.sql` for tenant-scoped local service booking slots, idempotent booking requests, and encrypted public chat sessions/transcripts.
+- Added `apps/marketplace-api/src/local-business-bookings.ts` with authenticated workspace APIs to create/list/block/complete service slots, submit/list booking requests, and manager-only confirm/reject/cancel transitions.
+- Added future interval validation (positive duration, maximum eight hours), tenant-scoped catalog service validation, active staff membership validation, assigned-staff overlap protection, slot capacity protection and idempotent request replay.
+- Added audit events for slot creation, slot state changes, public booking requests and staff booking status changes.
+- Mounted local booking APIs in the authenticated customer workspace.
+- Added the Local Business booking planner to `src/pages/CustomerDashboard.tsx` with slot creation, assigned staff, booking request entry and manager approval queue.
+- Added `apps/marketplace-api/src/public-local-business-chat.ts` with opaque expiring sessions, rate limits, encrypted transcript storage, tenant-enabled agent checks, service catalogue lookup, slot availability lookup and a pending-booking tool that requires explicit customer confirmation in the agent instructions.
+- Mounted the public chat endpoints:
+  - `POST /api/public/local-business/chat/sessions`
+  - `POST /api/public/local-business/chat/messages`
+- Added website route `/book/:tenantId` and the Local Business public booking chat page.
+- Added booking interval validation tests and documented the setup and release boundary in the Marketplace API README.
+
+### Important boundaries / not yet complete
+- Migration 0023 is source-only and has not been applied to local, staging or production D1.
+- No deployment or live provider connection was performed.
+- The public AI chat requires owner-controlled AI model secrets and `PROVIDER_TOKEN_ENCRYPTION_KEY`; no secrets were added to source control.
+- Booking requests are pending until a workspace manager confirms them. No customer notification is sent by this slice.
+- Google Calendar / Outlook sync, WhatsApp / email notifications, recurring business hours, service duration/price rules, staff shift management and customer self-service rescheduling/cancellation are not yet integrated.
+- Automated tests currently cover interval validation only. Database migration, endpoint, tenant-isolation, concurrent-capacity, public-chat tool and end-to-end tests must be added/run in the consolidated verification stage.
+- The Local Business Agent must be assigned, activated and tenant-enabled with human handoff enabled before public chat sessions can be created.
+
+### Current truthful status
+**Local Business booking foundation and public AI chat source code added; item 6 remains IN PROGRESS.** Do not mark it complete or production-ready until the migration, owner-controlled secrets, provider connections (if required), comprehensive testing and staging approval are completed.
