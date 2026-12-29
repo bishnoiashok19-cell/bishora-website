@@ -65,7 +65,7 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
    const encrypted=await encrypt(env,token),probeStore:Store={tenantId:p.tenantId,shopDomain:domain,encryptedAdminToken:encrypted,apiVersion:version,status:"connected"};
    const probe=await shopify(env,probeStore,"query BishoraShopProbe{shop{name myshopifyDomain}}",{});
    if(!probe.shop?.myshopifyDomain)throw new Error("SHOPIFY_SHOP_VERIFICATION_FAILED");
-   await env.DB.prepare("INSERT INTO customer_ecommerce_store_connections(id,tenant_id,shop_domain,encrypted_admin_token,api_version,scopes,status,connected_by) VALUES(?,?,?,?,?,'read_orders,write_orders,read_returns,write_returns','connected',?) ON CONFLICT(tenant_id,provider) DO UPDATE SET shop_domain=excluded.shop_domain,encrypted_admin_token=excluded.encrypted_admin_token,api_version=excluded.api_version,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(makeId("estore"),p.tenantId,domain,encrypted,version,p.userId).run();
+   await env.DB.prepare("INSERT INTO customer_ecommerce_store_connections(id,tenant_id,shop_domain,encrypted_admin_token,api_version,scopes,status,connected_by) VALUES(?,?,?,?,?,'read_products,read_orders,write_orders,read_returns,write_returns','connected',?) ON CONFLICT(tenant_id,provider) DO UPDATE SET shop_domain=excluded.shop_domain,encrypted_admin_token=excluded.encrypted_admin_token,api_version=excluded.api_version,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(makeId("estore"),p.tenantId,domain,encrypted,version,p.userId).run();
    await audit(env.DB,p,"ecommerce.store.connected","ecommerce_store",domain);return json({connected:true,shopDomain:domain,provider:"shopify"});
   }catch(cause){return providerError(cause)}
  }
@@ -96,7 +96,7 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
  const cancel=path.match(/^\/api\/customer\/ecommerce\/orders\/([0-9A-Za-z_-]+)\/cancel$/);
  if(cancel&&method==="POST"){
   if(!canConfigure)return error("FORBIDDEN","Order cancellation requires an authenticated workspace action.",403);
-  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,name=clean(b?.orderName,50),email=clean(b?.email,180).toLowerCase(),keyValue=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,name=clean(b?.orderName,50),email=clean(b?.email,180).toLowerCase(),postalCode=clean(b?.postalCode,20),keyValue=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
   if(!b||Object.keys(b).some(k=>!["orderName","email","postalCode","confirm","idempotencyKey"].includes(k))||b.confirm!==true)return error("EXPLICIT_CONFIRMATION_REQUIRED","Set confirm=true after the customer has explicitly requested cancellation.",400);
   try{
    const order=await verifiedOrder(env,store,name,email,postalCode);if(order.id!==cancel[1])return error("ORDER_VERIFICATION_FAILED","Order verification did not match the requested order.",403);
@@ -108,8 +108,8 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
  }
  if(path==="/api/customer/ecommerce/returns"&&method==="POST"){
   if(!canConfigure)return error("FORBIDDEN","Return request creation requires an authenticated workflow.",403);
-  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,name=clean(b?.orderName,50),email=clean(b?.email,180).toLowerCase(),reason=clean(b?.reason,80),note=clean(b?.customerNote,500),keyValue=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160),requested=Array.isArray(b?.lineItems)?b!.lineItems as any[]:[];
-  if(!b||Object.keys(b).some(k=>!["orderName","email","postalCode","reason","customerNote","lineItems","idempotencyKey"].includes(k))||!name||!email||reason.length<3||requested.length<1||requested.length>20||keyValue.length<8)return error("VALIDATION_ERROR","Provide order verification, reason, 1–20 return line items and an idempotency key.",400);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,name=clean(b?.orderName,50),email=clean(b?.email,180).toLowerCase(),postalCode=clean(b?.postalCode,20),reason=clean(b?.reason,80),note=clean(b?.customerNote,500),keyValue=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160),requested=Array.isArray(b?.lineItems)?b!.lineItems as any[]:[];
+  if(!b||Object.keys(b).some(k=>!["orderName","email","postalCode","reason","customerNote","lineItems","idempotencyKey"].includes(k))||!name||!email||!postalCode||reason.length<3||requested.length<1||requested.length>20||keyValue.length<8)return error("VALIDATION_ERROR","Provide order verification, reason, 1–20 return line items and an idempotency key.",400);
   try{
    const order=await verifiedOrder(env,store,name,email,postalCode);if(order.cancelledAt||order.displayFulfillmentStatus!=="FULFILLED")return error("RETURN_NOT_ELIGIBLE","Only fulfilled, active orders can enter the return workflow.",409);
    const eligible:any[]=[];
