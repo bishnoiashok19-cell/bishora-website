@@ -5,6 +5,7 @@ import { handleRealEstateViewingRoutes } from "./real-estate-viewings.js";
 import { handleRestaurantReservationRoutes } from "./restaurant-reservations.js";
 import { handleRestaurantIntegrationRoutes } from "./restaurant-integrations.js";
 import { handleEcommerceRoutes } from "./ecommerce-integrations.js";
+import { handleWooCommerceRoutes } from "./woocommerce-integrations.js";
 
 type CustomerEnv = { DB:D1Database; SHOPIFY_API_VERSION?:string; KNOWLEDGE_BUCKET?:R2Bucket; FIREBASE_PROJECT_ID?:string; PROVIDER_TOKEN_ENCRYPTION_KEY?:string; RESEND_API_KEY?:string; EMAIL_FROM?:string; WHATSAPP_TEMPLATE_NAME?:string; WHATSAPP_TEMPLATE_LANGUAGE?:string; WHATSAPP_GRAPH_API_VERSION?:string; GOOGLE_OAUTH_CLIENT_ID?:string; GOOGLE_OAUTH_CLIENT_SECRET?:string; GOOGLE_OAUTH_REDIRECT_URI?:string; MICROSOFT_OAUTH_CLIENT_ID?:string; MICROSOFT_OAUTH_CLIENT_SECRET?:string; MICROSOFT_OAUTH_REDIRECT_URI?:string };
 type Claims={sub:string;email:string;email_verified?:boolean;name?:string;aud:string;iss:string;exp:number;iat:number;auth_time:number};
@@ -97,6 +98,8 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  const allowed=(permission:string)=>perms[p.role].includes(permission);
  const integrationResponse=await handleRestaurantIntegrationRoutes(req,env,p,allowed("agents:read"),allowed("agents:configure"));
  if(integrationResponse)return integrationResponse;
+ const woocommerceResponse=await handleWooCommerceRoutes(req,env,p,allowed("agents:read"),allowed("agents:configure"));
+ if(woocommerceResponse)return woocommerceResponse;
  const ecommerceResponse=await handleEcommerceRoutes(req,env,p,allowed("agents:read"),allowed("agents:configure"));
  if(ecommerceResponse)return ecommerceResponse;
  const viewingResponse=await handleRealEstateViewingRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
