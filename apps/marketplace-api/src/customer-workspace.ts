@@ -189,7 +189,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
     payload:body.payload as Record<string,unknown>,idempotencyKey,
    });
    if(result.mode!=="request")return err("WORKFLOW_RESULT_INVALID","The request workflow did not return a request receipt.",500);
-   await audit(env,p,"agent.workflow.request_received","vertical_request",result.request.id);
+   if(result.request.created)await audit(env,p,"agent.workflow.request_received","vertical_request",result.request.id);
    return out({created:result.request.created,requestId:result.request.id,status:result.request.status,handoffId:result.handoffId,externalActionTaken:false},result.request.created?201:200);
   }catch(cause){
    const code=cause instanceof Error?cause.message:"";
