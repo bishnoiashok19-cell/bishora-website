@@ -2,6 +2,8 @@ type WorkerEnv={DB:D1Database;PROVIDER_TOKEN_ENCRYPTION_KEY?:string};
 const encoder=new TextEncoder();
 const id=(p:string)=>p+"_"+crypto.randomUUID().replace(/-/g,"");
 const b64=(v:Uint8Array)=>{let s="";for(const x of v)s+=String.fromCharCode(x);return btoa(s)};
+function bytes(v:string):ArrayBuffer{const raw=atob(v),out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out.buffer}
+async function unseal(env:WorkerEnv,value:string){const p=value.split(".");if(p.length!==3||p[0]!=="v1")throw new Error("CREDENTIAL_INVALID");const secret=env.PROVIDER_TOKEN_ENCRYPTION_KEY||"";if(secret.length<32)throw new Error("PROVIDER_ENCRYPTION_NOT_CONFIGURED");const digest=await crypto.subtle.digest("SHA-256",encoder.encode(secret));const key=await crypto.subtle.importKey("raw",digest,{name:"AES-GCM"},false,["decrypt"]);return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes(p[1])},key,bytes(p[2])))}
 async function seal(env:WorkerEnv,value:string){const secret=env.PROVIDER_TOKEN_ENCRYPTION_KEY||"";if(secret.length<32)throw new Error("PROVIDER_ENCRYPTION_NOT_CONFIGURED");const digest=await crypto.subtle.digest("SHA-256",encoder.encode(secret));const key=await crypto.subtle.importKey("raw",digest,{name:"AES-GCM"},false,["encrypt"]);const iv=crypto.getRandomValues(new Uint8Array(12));const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,encoder.encode(value));return "v1."+b64(iv)+"."+b64(new Uint8Array(cipher))}
 const clean=(v:unknown,max=180)=>typeof v==="string"?v.trim().slice(0,max):"";
 function orderProjection(provider:"shopify"|"woocommerce",payload:any){
