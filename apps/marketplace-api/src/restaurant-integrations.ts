@@ -148,7 +148,7 @@ export async function processRestaurantIntegrations(env:IntegrationEnv,limit=20)
    const reservation=await env.DB.prepare("SELECT r.id,r.guest_name AS guestName,r.contact,r.party_size AS partySize,r.notes,r.status,s.label AS slotLabel,s.starts_at AS startsAt,s.ends_at AS endsAt,t.business_name AS businessName FROM customer_restaurant_reservations r JOIN customer_restaurant_reservation_slots s ON s.tenant_id=r.tenant_id AND s.id=r.slot_id JOIN customer_tenants t ON t.id=r.tenant_id WHERE r.tenant_id=? AND r.id=?").bind(item.tenantId,JSON.parse((await env.DB.prepare("SELECT payload_json AS payload FROM customer_notification_outbox WHERE id=?").bind(item.id).first<{payload:string}>())?.payload||"{}").reservationId||"").first<Record<string,any>>();
    if(!reservation)throw new Error("RESERVATION_NOT_FOUND");
    const eventLabel=item.eventType.split(".").pop()||"updated";
-   const message=[eventLabel,reservation.businessName,reservation.guestName,String(reservation.partySize),reservation.slotLabel,reservation.startsAt].join("\\n");
+   const message=[eventLabel,reservation.businessName,reservation.guestName,String(reservation.partySize),reservation.slotLabel,reservation.startsAt].join("\n");
    if(item.channel==="email")await sendEmail(env,item.recipient,"Restaurant reservation "+eventLabel,message);
    else{
     const row=await env.DB.prepare("SELECT encrypted_access_token AS accessToken,account_id AS accountId,encrypted_refresh_token AS refreshToken FROM customer_provider_connections WHERE tenant_id=? AND provider='whatsapp' AND status='connected'").bind(item.tenantId).first<{accessToken:string|null;accountId:string|null;refreshToken:string|null}>();
