@@ -101,7 +101,7 @@ async function tenantBySlug(db: D1Database, slug: string) {
   ).bind(slug).first<{ id: string; slug: string; name: string; timezone: string; booking_enabled: number }>();
 }
 
-type AppointmentReplay = { id: string; status: string; created_at: string };
+type AppointmentReplay = { id: string; status: string; approval_status: string; created_at: string };
 
 async function findPriorAppointment(
   db: D1Database,
@@ -109,13 +109,13 @@ async function findPriorAppointment(
   idempotencyKey: string,
 ): Promise<AppointmentReplay | null> {
   return db.prepare(
-    "SELECT id, status, created_at FROM appointments WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1",
+    "SELECT id, status, approval_status, created_at FROM appointments WHERE tenant_id = ? AND idempotency_key = ? LIMIT 1",
   ).bind(tenantId, idempotencyKey).first<AppointmentReplay>();
 }
 
 function replayResponse(prior: AppointmentReplay): Response {
   return json({
-    appointment: { id: prior.id, status: prior.status, createdAt: prior.created_at },
+    appointment: { id: prior.id, status: prior.approval_status === "pending" ? "pending_approval" : prior.approval_status === "rejected" ? "rejected" : prior.status, createdAt: prior.created_at },
     repeated: true,
   });
 }
@@ -270,7 +270,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
           "INSERT INTO patients (id, tenant_id, name, phone, notification_sms_consent) VALUES (?, ?, ?, ?, ?)",
         ).bind(patientId, tenant.id, patientName, patientPhone, smsConsent),
         env.DB.prepare(
-          "INSERT INTO appointments (id, tenant_id, slot_id, doctor_id, service_id, patient_id, source, idempotency_key) VALUES (?, ?, ?, ?, ?, ?, 'web', ?)",
+          "INSERT INTO appointments (id, tenant_id, slot_id, doctor_id, service_id, patient_id, source, idempotency_key, approval_status) VALUES (?, ?, ?, ?, ?, ?, 'web', ?, 'pending')",
         ).bind(appointmentId, tenant.id, slotId, doctorId, serviceId, patientId, idempotencyKey),
       ]);
     } catch (cause) {
@@ -303,8 +303,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
     ).bind(id("cae"), tenant.id, doctorId, serviceId, bookingVisitorHash).run();
 
     return json({
-      appointment: { id: appointmentId, status: "confirmed", startsAt: slot.starts_at, endsAt: slot.ends_at },
-      message: "Appointment booked successfully.",
+      appointment: { id: appointmentId, status: "pending_approval", startsAt: slot.starts_at, endsAt: slot.ends_at },
+      message: "Appointment request received and is awaiting clinic staff approval.",
     }, 201);
   }
 

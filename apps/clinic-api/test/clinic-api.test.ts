@@ -428,9 +428,9 @@ describe("booking behavior", () => {
     );
     expect(response.status).toBe(201);
     const payload = await readJson(response);
-    expect(payload.message).toBe("Appointment booked successfully.");
+    expect(payload.message).toBe("Appointment request received and is awaiting clinic staff approval.");
     expect(payload.appointment).toMatchObject({
-      status: "confirmed",
+      status: "pending_approval",
       startsAt: FUTURE_START,
       endsAt: FUTURE_END,
     });
@@ -444,7 +444,7 @@ describe("booking behavior", () => {
     expect(serialized).not.toContain("test-idempotency-key-1");
 
     const appointment = await db.prepare(
-      "SELECT tenant_id, slot_id, doctor_id, service_id, patient_id, status, source, idempotency_key FROM appointments WHERE id = ?",
+      "SELECT tenant_id, slot_id, doctor_id, service_id, patient_id, status, approval_status, source, idempotency_key FROM appointments WHERE id = ?",
     ).bind(payload.appointment.id).first<Record<string, unknown>>();
     expect(appointment).toMatchObject({
       tenant_id: "tenant_demo_1",
@@ -452,6 +452,7 @@ describe("booking behavior", () => {
       doctor_id: "doctor_demo_1",
       service_id: "service_demo_1",
       status: "confirmed",
+      approval_status: "pending",
       source: "web",
       idempotency_key: "test-idempotency-key-1",
     });
@@ -486,7 +487,7 @@ describe("booking behavior", () => {
     expect(duplicatePayload).toEqual({
       appointment: {
         id: firstPayload.appointment.id,
-        status: "confirmed",
+        status: "pending_approval",
         createdAt: expect.any(String),
       },
       repeated: true,

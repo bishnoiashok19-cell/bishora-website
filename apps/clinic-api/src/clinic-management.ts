@@ -391,13 +391,28 @@ export async function handleClinicManagement(req:Request,env:ClinicEnv):Promise<
  if(resource==="appointments"&&method==="GET"){
   const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||50),1),100);
   const doctorId=staff.role==="doctor"?staff.doctorId:null;
-  const rows=await env.DB.prepare("SELECT a.id,a.status,a.created_at AS createdAt,a.slot_id AS slotId,a.doctor_id AS doctorId,a.service_id AS serviceId,s.starts_at AS startsAt,s.ends_at AS endsAt,d.name AS doctorName,sv.name AS serviceName,p.id AS patientId,p.name AS patientName,p.phone AS patientPhone FROM appointments a JOIN appointment_slots s ON s.tenant_id=a.tenant_id AND s.id=a.slot_id JOIN doctors d ON d.tenant_id=a.tenant_id AND d.id=a.doctor_id JOIN services sv ON sv.tenant_id=a.tenant_id AND sv.id=a.service_id JOIN patients p ON p.tenant_id=a.tenant_id AND p.id=a.patient_id WHERE a.tenant_id=? AND (? IS NULL OR a.doctor_id=?) ORDER BY s.starts_at DESC LIMIT ?").bind(staff.tenantId,doctorId,doctorId,limit).all();return reply({appointments:rows.results});
+  const rows=await env.DB.prepare("SELECT a.id,a.status,a.approval_status AS approvalStatus,a.created_at AS createdAt,a.slot_id AS slotId,a.doctor_id AS doctorId,a.service_id AS serviceId,s.starts_at AS startsAt,s.ends_at AS endsAt,d.name AS doctorName,sv.name AS serviceName,p.id AS patientId,p.name AS patientName,p.phone AS patientPhone FROM appointments a JOIN appointment_slots s ON s.tenant_id=a.tenant_id AND s.id=a.slot_id JOIN doctors d ON d.tenant_id=a.tenant_id AND d.id=a.doctor_id JOIN services sv ON sv.tenant_id=a.tenant_id AND sv.id=a.service_id JOIN patients p ON p.tenant_id=a.tenant_id AND p.id=a.patient_id WHERE a.tenant_id=? AND (? IS NULL OR a.doctor_id=?) ORDER BY s.starts_at DESC LIMIT ?").bind(staff.tenantId,doctorId,doctorId,limit).all();return reply({appointments:rows.results});
  }
  if(resource==="appointments"&&method==="PATCH"){
   if(staff.role==="doctor"&&!staff.doctorId){await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Doctor account is not linked to a doctor profile.",403);}
   const b=await body(req),appointmentId=clean(b?.appointmentId,100),action=clean(b?.action,20),reason=clean(b?.reason,300);
-  if(!appointmentId||!["cancel","complete","no_show","reschedule"].includes(action))return fail("VALIDATION_ERROR","Appointment and supported action are required.",400);
-  const appt=await env.DB.prepare("SELECT id,doctor_id AS doctorId,slot_id AS slotId,status FROM appointments WHERE tenant_id=? AND id=?").bind(staff.tenantId,appointmentId).first<{id:string;doctorId:string;slotId:string;status:string}>();if(!appt)return fail("NOT_FOUND","Appointment not found.",404);if(appt.status!=="confirmed")return fail("CONFLICT","Only a confirmed appointment can be changed.",409);
+  if(!appointmentId||!["approve","reject","cancel","complete","no_show","reschedule"].includes(action))return fail("VALIDATION_ERROR","Appointment and supported action are required.",400);
+  const appt=await env.DB.prepare("SELECT id,doctor_id AS doctorId,slot_id AS slotId,status,approval_status AS approvalStatus FROM appointments WHERE tenant_id=? AND id=?").bind(staff.tenantId,appointmentId).first<{id:string;doctorId:string;slotId:string;status:string;approvalStatus:string}>();if(!appt)return fail("NOT_FOUND","Appointment not found.",404);
+  if(action==="approve"||action==="reject"){
+   if(!admin(staff)&&staff.role!=="receptionist"){await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Only clinic admins or receptionists can approve or reject appointment requests.",403);}
+   if(appt.approvalStatus!=="pending")return fail("CONFLICT","This appointment request has already been reviewed.",409);
+   if(action==="approve"){
+    const updated=await env.DB.prepare("UPDATE appointments SET approval_status='approved' WHERE tenant_id=? AND id=? AND approval_status='pending'").bind(staff.tenantId,appointmentId).run();
+    if(!updated.meta.changes)return fail("CONFLICT","This appointment request has already been reviewed.",409);
+    await audit(env,staff,"appointment.approved","appointment",appointmentId);
+    return reply({updated:true,status:"approved",appointmentId});
+   }
+   const updated=await env.DB.prepare("UPDATE appointments SET approval_status='rejected',status='cancelled' WHERE tenant_id=? AND id=? AND approval_status='pending' AND status='confirmed'").bind(staff.tenantId,appointmentId).run();
+   if(!updated.meta.changes)return fail("CONFLICT","This appointment request could not be rejected because it has already changed.",409);
+   await audit(env,staff,"appointment.rejected","appointment",appointmentId);
+   return reply({updated:true,status:"rejected",appointmentId});
+  }
+  if(appt.status!=="confirmed"||appt.approvalStatus!=="approved")return fail("CONFLICT","Only an approved, confirmed appointment can be changed.",409);
   if(staff.role==="doctor"&&appt.doctorId!==staff.doctorId){await audit(env,staff,"access.denied","authorization",path);return fail("FORBIDDEN","Doctors can only manage their own appointments.",403);}
   if(action==="reschedule"){
    const newSlotId=clean(b?.newSlotId,100);if(!newSlotId||newSlotId===appt.slotId)return fail("VALIDATION_ERROR","Choose a different appointment slot.",400);
