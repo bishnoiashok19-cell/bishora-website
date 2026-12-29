@@ -143,8 +143,9 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - Restaurant authoritative menu, table availability and reservation provider connections remain pending.
 - E-commerce verified customer/order lookup and store order/return provider connections remain pending.
 - Local Business service catalogue, staff availability and booking calendar connections remain pending.
-- Provider credentials, per-tenant connection ownership/scopes/rotation, runtime enable enforcement, staff dashboard assignment/notifications and end-to-end verification remain pending.
-- Full GitHub Actions run `52442266588` passed after the Marketplace workflow route and D1 adapters were added. The newer run `52442406171` is verifying the Clinic AI availability tool and its tests. The six agent definitions remain disabled in the runtime catalogue; Marketplace request intake is gated by each tenant's active assignment, enable preference and handoff setting. Migrations `0013` (Marketplace) and `0016` (Clinic API) are source-only and have not been applied; no production database was touched and no deployment was made.
+- The existing customer workspace frontend is not yet wired to the new `/api/customer/agent-workflows/:agentSlug/requests` endpoint; the endpoint is source-ready but needs UI integration.
+- Provider credentials, per-tenant connection ownership/scopes/rotation, runtime enable enforcement in the model-turn gateway, staff dashboard assignment/notifications and end-to-end verification remain pending.
+- Full GitHub Actions run `52442593265` passed on the corrected branch head: Website Typecheck/Build, Agent Runtime Typecheck/Automated Tests, Marketplace API Typecheck/Tests and Clinic API Typecheck/Tests. The six agent definitions remain disabled in the runtime catalogue; Marketplace request intake is gated by each tenant's active assignment, enable preference and handoff setting. Migrations `0013` (Marketplace) and `0016` (Clinic API) are source-only and have not been applied; no production database was touched and no deployment was made.
 
 ### Current truthful status
 
