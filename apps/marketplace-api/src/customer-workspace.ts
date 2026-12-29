@@ -201,7 +201,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  const verticalRequests="/api/customer/vertical-requests";
  if(path===verticalRequests&&method==="GET"){
   if(!allowed("agents:read"))return err("FORBIDDEN","Vertical request access denied.",403);
-  const rows=await env.DB.prepare("SELECT id,vertical,request_type AS requestType,payload_json AS payload,status,created_at AS createdAt FROM customer_vertical_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId).all();
+  const rows=await env.DB.prepare("SELECT r.id,r.vertical,r.request_type AS requestType,r.payload_json AS payload,r.status,r.created_at AS createdAt,h.status AS handoffStatus,h.agent_id AS agentId,h.conversation_id AS conversationId FROM customer_vertical_requests r LEFT JOIN customer_agent_handoffs h ON h.tenant_id=r.tenant_id AND h.request_id=r.id WHERE r.tenant_id=? ORDER BY r.created_at DESC LIMIT 100").bind(p.tenantId).all();
   return out({requests:rows.results.map((row:any)=>({...row,payload:(()=>{try{return JSON.parse(row.payload)}catch{return {}}})()}))});
  }
  if(path===verticalRequests&&method==="POST"){
@@ -231,6 +231,8 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   if(!["in_review","resolved","rejected"].includes(status))return err("VALIDATION_ERROR","Status must be in_review, resolved or rejected.",400);
   const changed=await env.DB.prepare("UPDATE customer_vertical_requests SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status IN ('received','in_review')").bind(status,p.tenantId,verticalRequestMatch[1]).run();
   if(!changed.meta.changes)return err("REQUEST_NOT_FOUND_OR_CLOSED","Request was not found in this workspace or is already closed.",404);
+  const handoffStatus=status==="in_review"?"accepted":status==="resolved"?"resolved":"cancelled";
+  await env.DB.prepare("UPDATE customer_agent_handoffs SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND request_id=?").bind(handoffStatus,p.tenantId,verticalRequestMatch[1]).run();
   await audit(env,p,"vertical.request.status_updated","vertical_request",verticalRequestMatch[1]);
   return out({updated:true,status});
  }
