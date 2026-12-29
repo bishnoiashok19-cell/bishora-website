@@ -128,8 +128,9 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   try{
    const workflow=createMarketplaceVerticalWorkflowService(env.DB);
    const result=await workflow.execute({mode:"request",session,agent,conversationId,requestType:requestType as "reservation_request"|"catering_request",payload:body.payload as Record<string,unknown>,idempotencyKey,handoffReason:str(body.handoffReason,500)||undefined});
-   await audit(env,p,"restaurant.agent_request.accepted","restaurant_agent_request",result.request.id);
-   return out({accepted:true,vertical:"restaurant",request:result.request,handoffId:result.handoffId,bookingConfirmed:false,externalActionTaken:false},result.request.created?201:200);
+   const requestResult=result as Extract<import("../../agent-runtime/src/vertical-workflows.js").VerticalWorkflowResult,{mode:"request"}>;
+   await audit(env,p,"restaurant.agent_request.accepted","restaurant_agent_request",requestResult.request.id);
+   return out({accepted:true,vertical:"restaurant",request:requestResult.request,handoffId:requestResult.handoffId,bookingConfirmed:false,externalActionTaken:false},requestResult.request.created?201:200);
   }catch(cause){
    const code=cause instanceof Error?cause.message:"RESTAURANT_AGENT_REQUEST_FAILED";
    const known=["REQUEST_TYPE_NOT_ALLOWED_FOR_VERTICAL","REQUEST_FIELD_NOT_ALLOWED","REQUEST_FIELD_TYPE_INVALID","REQUEST_FIELD_LENGTH_INVALID","REQUEST_DETAILS_REQUIRED","IDEMPOTENCY_KEY_INVALID","AGENT_NOT_ENABLED_FOR_SESSION","AGENT_ROLE_NOT_ALLOWED","VERIFIED_TENANT_CONTEXT_REQUIRED","CONVERSATION_ID_INVALID"];
