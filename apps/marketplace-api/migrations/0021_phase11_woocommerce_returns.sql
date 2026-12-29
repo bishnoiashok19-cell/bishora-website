@@ -1,3 +1,6 @@
+-- Store a dedicated per-tenant WooCommerce webhook signing secret, encrypted at rest.
+ALTER TABLE customer_woocommerce_store_connections ADD COLUMN encrypted_webhook_secret TEXT;
+
 -- Phase 11: WooCommerce return review and refund workflow.
 -- Apply only during the authorised consolidated migration window.
 CREATE TABLE IF NOT EXISTS customer_woocommerce_return_requests (
