@@ -1,6 +1,6 @@
 type WooEnv={DB:D1Database;PROVIDER_TOKEN_ENCRYPTION_KEY?:string};
 type WooPrincipal={tenantId:string;userId:string;role:string};
-type WooStore={tenantId:string;storeUrl:string;encryptedConsumerKey:string;encryptedConsumerSecret:string;status:string};
+type WooStore={tenantId:string;storeUrl:string;encryptedConsumerKey:string;encryptedConsumerSecret:string;encryptedWebhookSecret:string|null;status:string};
 const out=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"}});
 const fail=(code:string,message:string,status:number)=>out({error:{code,message}},status);
 const id=(p:string)=>p+"_"+crypto.randomUUID().replace(/-/g,"");
@@ -13,7 +13,7 @@ async function cryptoKey(env:WooEnv){const secret=env.PROVIDER_TOKEN_ENCRYPTION_
 async function seal(env:WooEnv,value:string){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},await cryptoKey(env),enc.encode(value));return "v1."+b64(iv)+"."+b64(new Uint8Array(cipher))}
 async function unseal(env:WooEnv,value:string){const p=value.split(".");if(p.length!==3||p[0]!=="v1")throw new Error("CREDENTIAL_INVALID");return dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(p[1])},await cryptoKey(env),unb64(p[2])))}
 function safeStoreUrl(value:string){try{const u=new URL(value);if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||!u.hostname.includes(".")||u.hostname==="localhost"||u.hostname.endsWith(".local")||/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname))return null;u.pathname=u.pathname.replace(/\/+$/,"");return u.toString().replace(/\/$/,"")}catch{return null}}
-async function getStore(db:D1Database,tenantId:string){return db.prepare("SELECT tenant_id AS tenantId,store_url AS storeUrl,encrypted_consumer_key AS encryptedConsumerKey,encrypted_consumer_secret AS encryptedConsumerSecret,status FROM customer_woocommerce_store_connections WHERE tenant_id=? AND status='connected'").bind(tenantId).first<WooStore>()}
+async function getStore(db:D1Database,tenantId:string){return db.prepare("SELECT tenant_id AS tenantId,store_url AS storeUrl,encrypted_consumer_key AS encryptedConsumerKey,encrypted_consumer_secret AS encryptedConsumerSecret,encrypted_webhook_secret AS encryptedWebhookSecret,status FROM customer_woocommerce_store_connections WHERE tenant_id=? AND status='connected'").bind(tenantId).first<WooStore>()}
 async function wooRequest(env:WooEnv,store:WooStore,path:string,method="GET",payload?:unknown){
  const [key,secret]=await Promise.all([unseal(env,store.encryptedConsumerKey),unseal(env,store.encryptedConsumerSecret)]);
  const url=new URL(store.storeUrl+"/wp-json/wc/v3/"+path.replace(/^\/+/, ""));
@@ -34,13 +34,13 @@ export async function handleWooCommerceRoutes(req:Request,env:WooEnv,p:WooPrinci
  }
  if(path==="/api/customer/ecommerce/woocommerce/store"&&method==="POST"){
   if(!canConfigure||!manager(p.role))return fail("FORBIDDEN","Only workspace managers can connect WooCommerce.",403);
-  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,storeUrl=safeStoreUrl(clean(b?.storeUrl,500)),consumerKey=clean(b?.consumerKey,300),consumerSecret=clean(b?.consumerSecret,300);
-  if(!b||Object.keys(b).some(k=>!["storeUrl","consumerKey","consumerSecret"].includes(k))||!storeUrl||!consumerKey.startsWith("ck_")||!consumerSecret.startsWith("cs_"))return fail("VALIDATION_ERROR","Provide an HTTPS store URL and WooCommerce REST API consumer key/secret.",400);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null,storeUrl=safeStoreUrl(clean(b?.storeUrl,500)),consumerKey=clean(b?.consumerKey,300),consumerSecret=clean(b?.consumerSecret,300),webhookSecret=clean(b?.webhookSecret,300);
+  if(!b||Object.keys(b).some(k=>!["storeUrl","consumerKey","consumerSecret","webhookSecret"].includes(k))||!storeUrl||!consumerKey.startsWith("ck_")||!consumerSecret.startsWith("cs_"))return fail("VALIDATION_ERROR","Provide an HTTPS store URL and WooCommerce REST API consumer key/secret.",400);
   try{
-   const candidate:WooStore={tenantId:p.tenantId,storeUrl,encryptedConsumerKey:await seal(env,consumerKey),encryptedConsumerSecret:await seal(env,consumerSecret),status:"connected"};
+   const candidate:WooStore={tenantId:p.tenantId,storeUrl,encryptedConsumerKey:await seal(env,consumerKey),encryptedConsumerSecret:await seal(env,consumerSecret),encryptedWebhookSecret:webhookSecret?await seal(env,webhookSecret):null,status:"connected"};
    const probe=await wooRequest(env,candidate,"products?per_page=1");
    if(!Array.isArray(probe))throw new Error("WOOCOMMERCE_REQUEST_REJECTED");
-   await env.DB.prepare("INSERT INTO customer_woocommerce_store_connections(id,tenant_id,store_url,encrypted_consumer_key,encrypted_consumer_secret,status,connected_by) VALUES(?,?,?,?,?,'connected',?) ON CONFLICT(tenant_id) DO UPDATE SET store_url=excluded.store_url,encrypted_consumer_key=excluded.encrypted_consumer_key,encrypted_consumer_secret=excluded.encrypted_consumer_secret,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(id("woo"),p.tenantId,storeUrl,candidate.encryptedConsumerKey,candidate.encryptedConsumerSecret,p.userId).run();
+   await env.DB.prepare("INSERT INTO customer_woocommerce_store_connections(id,tenant_id,store_url,encrypted_consumer_key,encrypted_consumer_secret,encrypted_webhook_secret,status,connected_by) VALUES(?,?,?,?,?,?,'connected',?) ON CONFLICT(tenant_id) DO UPDATE SET store_url=excluded.store_url,encrypted_consumer_key=excluded.encrypted_consumer_key,encrypted_consumer_secret=excluded.encrypted_consumer_secret,encrypted_webhook_secret=excluded.encrypted_webhook_secret,status='connected',connected_by=excluded.connected_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(id("woo"),p.tenantId,storeUrl,candidate.encryptedConsumerKey,candidate.encryptedConsumerSecret,candidate.encryptedWebhookSecret,p.userId).run();
    await audit(env,p,"ecommerce.woocommerce.connected",storeUrl);return out({connected:true,provider:"woocommerce",storeUrl},201);
   }catch(cause){return providerFail(cause)}
  }
@@ -148,4 +148,27 @@ export async function handleWooCommerceRoutes(req:Request,env:WooEnv,p:WooPrinci
  }
 
  return null;
+}
+
+
+/** Accept signed WooCommerce webhooks into the shared tenant-scoped event inbox. */
+export async function handleWooCommerceWebhook(req:Request,env:WooEnv):Promise<Response|null>{
+ const url=new URL(req.url);if(url.pathname!=="/api/webhooks/woocommerce"||req.method!=="POST")return null;
+ const source=clean(req.headers.get("X-WC-Webhook-Source"),500),eventId=clean(req.headers.get("X-WC-Webhook-ID"),200),topic=clean(req.headers.get("X-WC-Webhook-Topic"),100),signature=req.headers.get("X-WC-Webhook-Signature")||"";
+ const storeUrl=safeStoreUrl(source);
+ if(!storeUrl||!eventId||!/^order\.(created|updated|deleted)$/.test(topic)||!signature)return fail("WEBHOOK_INVALID","WooCommerce webhook headers are invalid.",401);
+ const store=await env.DB.prepare("SELECT tenant_id AS tenantId,encrypted_webhook_secret AS secret FROM customer_woocommerce_store_connections WHERE store_url=? AND status='connected'").bind(storeUrl).first<{tenantId:string;secret:string|null}>();
+ if(!store?.secret)return fail("WEBHOOK_NOT_CONFIGURED","Configure a WooCommerce webhook secret in the connected store settings.",503);
+ let bytes:Uint8Array;
+ try{if(!req.body)return fail("INVALID_WEBHOOK","Webhook body is required.",400);const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>30000){await reader.cancel();return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds 30 KB.",413)}chunks.push(value)}bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}}catch{return fail("INVALID_WEBHOOK","Webhook body could not be read.",400)}
+ try{
+  const secret=await unseal(env,store.secret),key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]),expected=new Uint8Array(await crypto.subtle.sign("HMAC",key,bytes));
+  let supplied:Uint8Array;try{const raw=atob(signature);supplied=Uint8Array.from(raw,x=>x.charCodeAt(0))}catch{return fail("WEBHOOK_SIGNATURE_INVALID","WooCommerce webhook signature is invalid.",401)}
+  if(expected.length!==supplied.length||!expected.every((x,i)=>x===supplied[i]))return fail("WEBHOOK_SIGNATURE_INVALID","WooCommerce webhook signature is invalid.",401);
+  let payload:any;try{payload=JSON.parse(dec.decode(bytes))}catch{return fail("INVALID_JSON","Webhook payload must be valid JSON.",400)}
+  if(!payload||typeof payload!=="object"||Array.isArray(payload))return fail("INVALID_WEBHOOK","Webhook payload must be an object.",400);
+  const serialised=JSON.stringify(payload);if(serialised.length>30000)return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds 30 KB.",413);
+  await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_webhook_events(id,tenant_id,provider,external_event_id,topic,payload_json,processing_status) VALUES(?,?,'woocommerce',?,?,?,'received')").bind(id("woo_wh"),store.tenantId,eventId,topic,serialised).run();
+  return out({accepted:true,duplicateSafe:true,topic});
+ }catch(cause){return providerFail(cause)}
 }
