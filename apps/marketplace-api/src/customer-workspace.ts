@@ -1,5 +1,5 @@
 import { createOperationalAgentDefinitions } from "../../agent-runtime/src/vertical-workflows.js";
-import type { AgentRole, AgentSession } from "../../agent-runtime/src/index.js";
+import type { AgentDefinition, AgentRole, AgentSession } from "../../agent-runtime/src/index.js";
 import { createMarketplaceVerticalWorkflowService } from "./vertical-workflow-store.js";
 import { handleRealEstateViewingRoutes } from "./real-estate-viewings.js";
 import { handleRestaurantReservationRoutes } from "./restaurant-reservations.js";
@@ -97,6 +97,33 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  if(viewingResponse)return viewingResponse;
  const restaurantResponse=await handleRestaurantReservationRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
  if(restaurantResponse)return restaurantResponse;
+ if(path==="/api/customer/restaurant/agent-requests"&&method==="POST"){
+  if(!allowed("agents:configure"))return err("FORBIDDEN","Only authorised workspace members can submit restaurant agent requests.",403);
+  const assigned=await env.DB.prepare("SELECT 1 FROM customer_purchased_agents WHERE tenant_id=? AND agent_slug='restaurant-agent' AND status IN ('active','pending_setup')").bind(p.tenantId).first();
+  if(!assigned)return err("AGENT_NOT_ASSIGNED","Restaurant Agent is not assigned to this workspace.",404);
+  const config=await env.DB.prepare("SELECT tenant_enabled AS enabled,human_handoff_enabled AS handoff FROM customer_agent_configs WHERE tenant_id=? AND agent_slug='restaurant-agent'").bind(p.tenantId).first<{enabled:number;handoff:number}>();
+  if(!config||config.enabled!==1)return err("AGENT_DISABLED","Restaurant Agent is not enabled for this workspace.",409);
+  if(config.handoff!==1)return err("HANDOFF_DISABLED","Restaurant Agent staff handoff must be enabled before accepting requests.",409);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  const requestType=str(body?.requestType,32),conversationId=str(body?.conversationId,120),idempotencyKey=str(body?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  if(!body||Object.keys(body).some(k=>!["requestType","conversationId","payload","idempotencyKey","handoffReason"].includes(k))||!["reservation_request","catering_request"].includes(requestType)||!conversationId||!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)||idempotencyKey.length<8)return err("VALIDATION_ERROR","A supported restaurant request type, conversation ID, payload and idempotency key (8+ characters) are required.",400);
+  const role:AgentRole=p.role==="business_owner"||p.role==="workspace_admin"||p.role==="manager"?"business_owner":p.role==="staff"?"staff":"public_visitor";
+  const base=createOperationalAgentDefinitions().find(x=>x.id==="restaurant-agent");
+  if(!base)return err("AGENT_DEFINITION_MISSING","Restaurant Agent definition is unavailable.",503);
+  const agent:AgentDefinition={...base,enabled:true,allowedRoles:[role]};
+  const session:AgentSession={sessionId:id("sess"),tenantId:p.tenantId,agentId:agent.id,principal:{userId:p.userId,tenantId:p.tenantId,role,authenticated:true},channel:"api",correlationId:id("corr")};
+  try{
+   const workflow=createMarketplaceVerticalWorkflowService(env.DB);
+   const result=await workflow.execute({mode:"request",session,agent,conversationId,requestType:requestType as "reservation_request"|"catering_request",payload:body.payload as Record<string,unknown>,idempotencyKey,handoffReason:str(body.handoffReason,500)||undefined});
+   await audit(env,p,"restaurant.agent_request.accepted","restaurant_agent_request",result.request.id);
+   return out({accepted:true,vertical:"restaurant",request:result.request,handoffId:result.handoffId,bookingConfirmed:false,externalActionTaken:false},result.request.created?201:200);
+  }catch(cause){
+   const code=cause instanceof Error?cause.message:"RESTAURANT_AGENT_REQUEST_FAILED";
+   const known=["REQUEST_TYPE_NOT_ALLOWED_FOR_VERTICAL","REQUEST_FIELD_NOT_ALLOWED","REQUEST_FIELD_TYPE_INVALID","REQUEST_FIELD_LENGTH_INVALID","REQUEST_DETAILS_REQUIRED","IDEMPOTENCY_KEY_INVALID","AGENT_NOT_ENABLED_FOR_SESSION","AGENT_ROLE_NOT_ALLOWED","VERIFIED_TENANT_CONTEXT_REQUIRED","CONVERSATION_ID_INVALID"];
+   return err(known.includes(code)?"VALIDATION_ERROR":"RESTAURANT_AGENT_WORKFLOW_FAILED",known.includes(code)?"Restaurant request details or runtime permissions are invalid.":"Restaurant request could not be safely handed to workspace staff.",known.includes(code)?400:503);
+  }
+ }
+
  if(path==="/api/customer/profile"&&method==="GET"){if(!allowed("profile:read"))return err("FORBIDDEN","Profile read is not allowed.",403);const profile=await env.DB.prepare("SELECT id AS tenantId,business_name AS businessName,business_type AS businessType,contact_email AS contactEmail,contact_phone AS contactPhone,timezone,locale,created_at AS createdAt,updated_at AS updatedAt FROM customer_tenants WHERE id=?").bind(p.tenantId).first();return out({profile})}
  if(path==="/api/customer/profile"&&method==="PATCH"){if(!allowed("profile:write"))return err("FORBIDDEN","Profile update is not allowed.",403);const b=await req.json().catch(()=>null) as Record<string,unknown>|null,n=str(b?.businessName,140),t=str(b?.businessType,80),e=str(b?.contactEmail,180).toLowerCase(),ph=str(b?.contactPhone,30),tz=str(b?.timezone,80),loc=str(b?.locale,20);if(n.length<2||!t||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)||(ph&&!/^\+?[0-9 ()-]{7,20}$/.test(ph))||!tz||!loc)return err("VALIDATION_ERROR","Profile fields are invalid.",400);await env.DB.prepare("UPDATE customer_tenants SET business_name=?,business_type=?,contact_email=?,contact_phone=?,timezone=?,locale=?,updated_at=? WHERE id=?").bind(n,t,e,ph||null,tz,loc,new Date().toISOString(),p.tenantId).run();await audit(env,p,"profile.updated","business_profile",p.tenantId);return out({updated:true})}
  if(path==="/api/customer/agents"&&method==="GET"){if(!allowed("agents:read"))return err("FORBIDDEN","Agent access denied.",403);const agents=await env.DB.prepare("SELECT agent_slug AS agentId,agent_version AS agentVersion,display_name AS displayName,status,assigned_at AS assignedAt FROM customer_purchased_agents WHERE tenant_id=?").bind(p.tenantId).all();return out({agents:agents.results})}
