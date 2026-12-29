@@ -5,6 +5,13 @@ const err=(code:string,message:string,status:number)=>out({error:{code,message}}
 const str=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
 const makeId=()=> "lsb_"+crypto.randomUUID().replace(/-/g,"");
 const manager=(role:string)=>["business_owner","workspace_admin","manager"].includes(role);
+export async function enqueueLocalBusinessNotifications(db:LocalBookingDb,tenantId:string,bookingId:string,eventType:"local_business.booking.requested"|"local_business.booking.confirmed"|"local_business.booking.rejected"|"local_business.booking.cancelled"){
+ const tenant=await db.prepare("SELECT contact_email AS email,contact_phone AS phone FROM customer_tenants WHERE id=?").bind(tenantId).first<{email:string|null;phone:string|null}>();
+ const payload=JSON.stringify({bookingId}),statements=[];
+ if(tenant?.email&&tenant.email.length<=180)statements.push(db.prepare("INSERT OR IGNORE INTO customer_local_business_notification_outbox(id,tenant_id,event_key,event_type,channel,recipient,payload_json) VALUES(?,?,?,?,?,?,?)").bind(makeId(),tenantId,bookingId+":"+eventType,eventType,"email",tenant.email,payload));
+ if(tenant?.phone&&tenant.phone.length>=5&&tenant.phone.length<=180)statements.push(db.prepare("INSERT OR IGNORE INTO customer_local_business_notification_outbox(id,tenant_id,event_key,event_type,channel,recipient,payload_json) VALUES(?,?,?,?,?,?,?)").bind(makeId(),tenantId,bookingId+":"+eventType,eventType,"whatsapp",tenant.phone,payload));
+ if(statements.length)await db.batch(statements);
+}
 
 export function validLocalBookingInterval(start:string,end:string,now=Date.now()){
  const a=Date.parse(start),b=Date.parse(end);
@@ -66,6 +73,7 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
   if(!inserted.meta.changes){const replay=await db.prepare("SELECT id,slot_id AS slotId,customer_name AS customerName,contact,notes,status FROM customer_local_service_bookings WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,key).first<any>();if(replay){if(replay.slotId!==slotId||replay.customerName!==customerName||replay.contact!==contact||replay.notes!==notes)return err("IDEMPOTENCY_CONFLICT","This idempotency key was already used for different booking details.",409);return out({created:false,booking:replay},200);}return err("BOOKING_CAPACITY_EXCEEDED","The selected slot is full or unavailable. Refresh the calendar.",409);}
   const saved=await db.prepare("SELECT id,slot_id AS slotId,customer_name AS customerName,contact,notes,status,created_at AS createdAt FROM customer_local_service_bookings WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,key).first();
   await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"local_business.booking.requested","local_service_booking",String((saved as any)?.id||"")).run();
+  if((saved as any)?.id)await enqueueLocalBusinessNotifications(db,p.tenantId,String((saved as any).id),"local_business.booking.requested");
   return out({created:true,booking:saved,bookingConfirmed:false,externalActionTaken:false},201);
  }
  const bookingMatch=path.match(/^\/api\/customer\/local-business\/bookings\/([A-Za-z0-9_-]{1,100})$/);
@@ -76,6 +84,8 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
   const changed=await db.prepare("UPDATE customer_local_service_bookings SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status IN ('requested','confirmed') AND EXISTS(SELECT 1 FROM customer_local_service_booking_slots s WHERE s.tenant_id=customer_local_service_bookings.tenant_id AND s.id=customer_local_service_bookings.slot_id AND s.status='open')").bind(status,p.tenantId,bookingMatch[1]).run();
   if(!changed.meta.changes)return err("BOOKING_NOT_FOUND_OR_CLOSED","Booking was not found, its slot is unavailable, or it is already closed.",404);
   await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"local_business.booking.status_updated","local_service_booking",bookingMatch[1]).run();
+  await enqueueLocalBusinessNotifications(db,p.tenantId,bookingMatch[1],"local_business.booking."+status as "local_business.booking.confirmed"|"local_business.booking.rejected"|"local_business.booking.cancelled");
+  if(status==="confirmed"||status==="cancelled")await db.prepare("INSERT OR IGNORE INTO customer_local_business_calendar_sync_jobs(id,tenant_id,booking_id,event_key,event_type) VALUES(?,?,?,?,?)").bind(makeId(),p.tenantId,bookingMatch[1],bookingMatch[1]+":"+status,status).run();
   return out({updated:true,status,bookingConfirmed:status==="confirmed",externalNotificationSent:false});
  }
  return null;
