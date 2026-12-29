@@ -70,7 +70,7 @@ const sha256 = async (value: string) => {
 function corsHeaders(request: Request, env: Env): HeadersInit {
   const origin = request.headers.get("Origin") || "";
   const allowed = (env.ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean);
-  return allowed.includes(origin) ? { "access-control-allow-origin": origin, "access-control-allow-methods": "GET,POST,PATCH,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-bishora-tenant", "access-control-max-age": "86400", "vary": "Origin" } : {};
+  return allowed.includes(origin) ? { "access-control-allow-origin": origin, "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS", "access-control-allow-headers": "content-type,authorization,x-bishora-tenant,idempotency-key", "access-control-max-age": "86400", "vary": "Origin" } : {};
 }
 const MAX_JSON_BODY_BYTES = 12_000;
 
