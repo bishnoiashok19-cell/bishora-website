@@ -21,7 +21,7 @@ async function wooRequest(env:WooEnv,store:WooStore,path:string,method="GET",pay
  if(response.status===401||response.status===403)throw new Error("WOOCOMMERCE_AUTH_FAILED");
  if(response.status===429||response.status>=500)throw new Error("WOOCOMMERCE_TEMPORARY_FAILURE");
  if(!response.ok)throw new Error("WOOCOMMERCE_REQUEST_REJECTED");
- return response.status===204?null:await response.json();
+ return response.status===204?null:await response.json() as any;
 }
 async function digest(value:string){return [...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(value)))].map(x=>x.toString(16).padStart(2,"0")).join("")}
 async function audit(env:WooEnv,p:WooPrincipal,action:string,resource:string){await env.DB.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(id("aud"),p.tenantId,p.userId,action,"woocommerce",resource).run()}
@@ -162,7 +162,7 @@ export async function handleWooCommerceWebhook(req:Request,env:WooEnv):Promise<R
  let bytes:Uint8Array;
  try{if(!req.body)return fail("INVALID_WEBHOOK","Webhook body is required.",400);const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>30000){await reader.cancel();return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds the encrypted storage limit.",413)}chunks.push(value)}bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}}catch{return fail("INVALID_WEBHOOK","Webhook body could not be read.",400)}
  try{
-  const secret=await unseal(env,store.secret),key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]),expected=new Uint8Array(await crypto.subtle.sign("HMAC",key,bytes));
+  const secret=await unseal(env,store.secret),key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]),rawBody=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength) as ArrayBuffer,expected=new Uint8Array(await crypto.subtle.sign("HMAC",key,rawBody));
   let supplied:Uint8Array;try{const raw=atob(signature);supplied=Uint8Array.from(raw,x=>x.charCodeAt(0))}catch{return fail("WEBHOOK_SIGNATURE_INVALID","WooCommerce webhook signature is invalid.",401)}
   if(expected.length!==supplied.length||!expected.every((x,i)=>x===supplied[i]))return fail("WEBHOOK_SIGNATURE_INVALID","WooCommerce webhook signature is invalid.",401);
   let payload:any;try{payload=JSON.parse(dec.decode(bytes))}catch{return fail("INVALID_JSON","Webhook payload must be valid JSON.",400)}
