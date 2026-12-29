@@ -8,6 +8,11 @@ import {
 import type { ModelMessage } from "./index.js";
 import type { MessageQuotaPort } from "./marketplace-quota.js";
 
+export interface TenantAgentAccessStore {
+  /** Must fail closed when the tenant-agent assignment or enablement record is absent. */
+  isEnabled(tenantId: string, agentId: string): Promise<boolean>;
+}
+
 export interface RuntimeTenantPolicyStore {
   find(tenantId: string): Promise<{
     tenantId: string; defaultProviderId: string; defaultModelKey: string;
@@ -31,6 +36,7 @@ export interface AgentTurnDependencies {
   readonly tools: ToolRegistry;
   readonly providers: ModelProviderRegistry;
   readonly policies: RuntimeTenantPolicyStore;
+  readonly tenantAgentAccess: TenantAgentAccessStore;
   readonly prompts: RuntimePromptStore;
   readonly pricing: RuntimePricingStore;
   readonly memory: ConversationMemory;
@@ -74,6 +80,9 @@ export class AgentTurnService {
     if (!agent.allowedRoles.includes(session.principal.role)) throw new AgentRuntimeError("Role cannot use this agent.", "ROLE_NOT_ALLOWED");
     if (!session.tenantId || session.tenantId !== session.principal.tenantId) {
       throw new AgentRuntimeError("Verified tenant context is required.", "TENANT_CONTEXT_REQUIRED");
+    }
+    if (!await this.deps.tenantAgentAccess.isEnabled(session.tenantId, agent.id)) {
+      throw new AgentRuntimeError("Agent is not enabled for this tenant.", "TENANT_AGENT_DISABLED");
     }
     if (!input.conversationId.trim() || input.conversationId.length > 120) throw new Error("Conversation ID is invalid.");
     if (!input.text.trim() || input.text.length > this.deps.config.maxInputCharacters) throw new Error("Message is empty or exceeds the configured limit.");
