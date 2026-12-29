@@ -209,7 +209,7 @@ export async function handleShopifyWebhook(req:Request,env:EcommerceEnv):Promise
  if(url.pathname!=="/api/webhooks/shopify"||req.method!=="POST")return null;
  const secret=env.SHOPIFY_WEBHOOK_SECRET||"",signature=req.headers.get("X-Shopify-Hmac-Sha256")||"",shop=clean(req.headers.get("X-Shopify-Shop-Domain"),255).toLowerCase(),topic=clean(req.headers.get("X-Shopify-Topic"),100),eventId=clean(req.headers.get("X-Shopify-Webhook-Id"),200);
  if(secret.length<32||!signature||!validShop(shop)||!eventId||!/^orders\/(created|updated|cancelled|fulfilled|paid|partially_fulfilled)$/.test(topic))return error("WEBHOOK_NOT_CONFIGURED_OR_INVALID","Shopify webhook authentication or headers are invalid.",401);
- const declared=req.headers.get("content-length");if(declared&&(!/^\\d+$/.test(declared)||Number(declared)>30000))return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the accepted limit.",413);
+ const declared=req.headers.get("content-length");if(declared&&(!/^\\d+$/.test(declared)||Number(declared)>30000))return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the encrypted storage limit.",413);
  if(!req.body)return error("INVALID_WEBHOOK","Webhook body is required.",400);
  const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>30000){await reader.cancel();return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the accepted limit.",413)}chunks.push(value)}}catch{await reader.cancel().catch(()=>undefined);return error("INVALID_WEBHOOK","Webhook body could not be read.",400)}
@@ -220,7 +220,7 @@ export async function handleShopifyWebhook(req:Request,env:EcommerceEnv):Promise
  if(!verified)return error("WEBHOOK_SIGNATURE_INVALID","Shopify webhook signature verification failed.",401);
  let payload:any;try{payload=JSON.parse(raw)}catch{return error("INVALID_JSON","Webhook body must be valid JSON.",400)}
  if(!payload||typeof payload!=="object"||Array.isArray(payload))return error("INVALID_WEBHOOK","Webhook payload must be an object.",400);
- const serialised=JSON.stringify(payload);if(serialised.length>30000)return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the accepted limit.",413);const encryptedPayload=await encrypt(env,serialised);
+ const serialised=JSON.stringify(payload);if(serialised.length>21000)return error("PAYLOAD_TOO_LARGE","Webhook payload exceeds the accepted limit.",413);const encryptedPayload=await encrypt(env,serialised);
  const store=await env.DB.prepare("SELECT tenant_id AS tenantId FROM customer_ecommerce_store_connections WHERE shop_domain=? AND status='connected'").bind(shop).first<{tenantId:string}>();
  if(!store)return error("STORE_NOT_CONNECTED","No active BISHORA tenant is connected to this Shopify shop.",404);
  const eventKey=eventId.slice(0,200);
