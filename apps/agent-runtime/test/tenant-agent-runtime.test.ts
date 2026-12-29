@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   AgentRegistry,
-  AgentRuntimeError,
   AgentTurnService,
   createAgentRuntimeConfig,
   type AgentDefinition,
@@ -66,7 +65,7 @@ describe("authoritative tenant agent runtime gate", () => {
       promptTemplateId: "sales-v1",
       promptVersion: 1,
       conversationId: "conversation-b",
-    })).rejects.not.toThrow(new AgentRuntimeError("unused", "TENANT_AGENT_DISABLED"));
+    })).rejects.toThrow("Tenant model policy is not configured.");
     expect(f.isEnabledForTenant).toHaveBeenCalledWith("tenant-b", "sales-lead-agent");
     expect(f.findPolicy).toHaveBeenCalledWith("tenant-b");
   });
