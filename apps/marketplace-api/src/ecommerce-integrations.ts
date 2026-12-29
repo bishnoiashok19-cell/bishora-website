@@ -147,14 +147,14 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
   if(row.status!=="submitted_to_store")return error("RETURN_NOT_SUBMITTED","Submit the approved return to Shopify before issuing a refund.",409);
   try{
    const action=await actionStart(env.DB,p,"refund_create",row.orderGid,keyValue);if(action.replay){let result:any={};try{result=JSON.parse(action.replay.result||"{}")}catch{}return json({refunded:action.replay.status==="succeeded",replayed:true,...result})}
-   const orderData=await shopify(env,store,ORDER_QUERY,{query:"id:"+row.orderGid}),orderNodes=orderData.orders?.nodes||[],order=orderNodes.find((x:any)=>x.id===row.orderGid);if(!order)throw new Error("ORDER_NOT_FOUND_OR_VERIFICATION_FAILED");
+   const orderData=await shopify(env,store,`query BishoraRefundSource($id:ID!){order(id:$id){id transactions(first:10){id gateway kind status}}}`,{id:row.orderGid}),order=orderData.order;if(!order)throw new Error("ORDER_NOT_FOUND_OR_VERIFICATION_FAILED");
    const items=JSON.parse(row.lineItems) as any[],amount=items.reduce((sum,x)=>sum+Number(x.unitPrice?.amount||0)*Number(x.quantity),0),currency=items[0]?.unitPrice?.currencyCode,sale=(order.transactions||[]).find((x:any)=>x.kind==="SALE"&&x.status==="SUCCESS"&&x.gateway&&x.id);
    if(!Number.isFinite(amount)||amount<=0||!currency||items.some(x=>!x.unitPrice?.amount||x.unitPrice?.currencyCode!==currency)||!sale)throw new Error("REFUND_AMOUNT_UNAVAILABLE");
    const result=await shopify(env,store,`mutation BishoraRefund($input:RefundInput!){refundCreate(input:$input){refund{id} userErrors{field message}}}`,{input:{orderId:row.orderGid,notify:true,note:"BISHORA approved return refund",refundLineItems:items.map(x=>({lineItemId:x.lineItemId,quantity:x.quantity,restockType:"RETURN"})),transactions:[{amount:amount.toFixed(2),kind:"REFUND",gateway:sale.gateway,parentId:sale.id}]}});
    const errs=userErrors(result.refundCreate);if(errs.length||!result.refundCreate?.refund?.id)throw new Error("SHOPIFY_ACTION_REJECTED");
    await env.DB.prepare("UPDATE customer_ecommerce_return_requests SET status='refunded',external_refund_gid=?,refund_amount=?,refund_currency=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='submitted_to_store'").bind(result.refundCreate.refund.id,amount.toFixed(2),currency,p.tenantId,row.id).run();
    await actionFinish(env.DB,action.id,"succeeded",{refundId:result.refundCreate.refund.id,amount:amount.toFixed(2),currency});await audit(env.DB,p,"ecommerce.refund.created","ecommerce_return",row.id);return json({refunded:true,refundId:result.refundCreate.refund.id,amount:amount.toFixed(2),currency});
-  }catch(cause){return providerError(cause)}
+  }catch(cause){const code=knownFailure(cause);if(code==="REFUND_AMOUNT_UNAVAILABLE")return error(code,"A refundable amount or original successful payment transaction could not be verified. No refund was issued.",409);return providerError(cause)}
  }
  return null;
 }
