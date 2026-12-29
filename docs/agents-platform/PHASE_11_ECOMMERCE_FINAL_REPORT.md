@@ -118,3 +118,30 @@ The following additional source implementation has since been committed to the s
 | Consolidated six-agent tests, typecheck and build | Pending by owner instruction |
 
 No production migration, deployment, live refund, or production provider action was performed. The feature branch remains separate; do not merge into `main` before consolidated verification and owner review.
+
+
+## Superseding source-development addendum — 29 December 2026
+
+### Work completed in source (not yet tested)
+- Added scheduled Shopify and WooCommerce webhook event processing into tenant-scoped order snapshots.
+- Added cancellation notification enqueueing to the existing email/WhatsApp outbox.
+- Added bounded webhook retries (maximum eight attempts) with safe error codes.
+- Added public E-commerce AI chat session and message APIs, opaque session tokens, expiry/limits and encrypted transcript persistence.
+- Wired the existing server-side Agent Runtime to OpenAI or Gemini through owner-configured Worker secrets.
+- Added a verified order-status tool for Shopify, WooCommerce, Magento, BigCommerce and the BISHORA custom-store contract.
+- Added AI staff-handoff tool for cancellation, return, refund and other support requests. These requests are persisted and handed to staff; public AI does not execute destructive order mutations or refunds.
+- Added tenant-scoped encrypted Magento, BigCommerce and custom-store connection records and manager-only connection, product-search and verified order-lookup APIs.
+- Mounted the new public chat and additional adapter routes in the marketplace API/customer workspace.
+- Added migration `0022_phase11_ecommerce_runtime_and_adapters.sql` and updated setup documentation.
+
+### Still requires owner action / live configuration
+- Apply migrations 0019–0022 during the approved migration window.
+- Configure `PROVIDER_TOKEN_ENCRYPTION_KEY`, `AI_PROVIDER`, `AI_MODEL`, and the selected model provider key.
+- Supply and connect real Shopify, WooCommerce, Magento, BigCommerce or custom-store credentials.
+- Configure approved Resend and WhatsApp credentials/templates and verify live delivery.
+- Confirm the custom-store API contract and production domain allowlist.
+- Run the consolidated typecheck, automated tests, integration tests and six-agent end-to-end suite.
+- Review and approve production migration/deployment.
+
+### Explicit release caveat
+This addendum records source changes only. No automated or manual tests were run by instruction; no production migration, live store mutation, refund, message delivery or deployment was performed. Do not label this item production-complete until consolidated verification and owner approvals pass.
