@@ -181,3 +181,21 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 ### Updated decision
 
 **Item 4 remains IN PROGRESS.** Source-level catalog and read-only lookup capability has been added for four non-clinic verticals, and the CRM-free Sales lead intake remains available through the existing request queue. Provider-dependent write/confirmation workflows, clinic booking, frontend integration, runtime gateway enforcement and full end-to-end verification are not complete.
+
+
+## Customer workspace frontend wiring — 2026-12-29
+
+- Added an **Agent workflows** section to `src/pages/CustomerDashboard.tsx`.
+- The workspace now loads and displays the tenant-scoped vertical request inbox and catalog records.
+- Added a bounded catalog-entry form for tenant-owned Real Estate property, Restaurant menu, E-commerce product and Local Business service records, plus archive controls.
+- Added a five-vertical workflow request form wired to authenticated `POST /api/customer/agent-workflows/:agentSlug/requests`. It sends the correct vertical request type/payload and a single matching idempotency key in both header and body.
+- Added staff request status controls using the existing tenant-scoped PATCH route; server-side role checks remain authoritative.
+- The UI explicitly explains that catalog records do not verify live availability or confirm external actions. Agent request submission remains blocked unless that agent is assigned, active, tenant-enabled and handoff-enabled.
+- This frontend is a workspace staff/owner interface; it is not a public customer chat widget and does not create a provider connection.
+
+### Revised remaining work
+
+- External provider connections and credentials remain required for Real Estate viewing calendars, Restaurant table/reservation systems, E-commerce verified orders/returns, and Local Business staff calendars/booking.
+- Clinic appointment creation/confirmation remains pending a staff-approved repository/action path.
+- Sales CRM synchronization and follow-up remain excluded from item 4 and stay in item 5.
+- Runtime model-turn gateway enforcement, full staff assignment/notification/escalation, tenant-isolation integration tests, migration verification and consolidated Phase 12 tests remain pending.
