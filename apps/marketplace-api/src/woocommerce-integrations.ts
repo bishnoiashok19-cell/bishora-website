@@ -160,14 +160,14 @@ export async function handleWooCommerceWebhook(req:Request,env:WooEnv):Promise<R
  const store=await env.DB.prepare("SELECT tenant_id AS tenantId,encrypted_webhook_secret AS secret FROM customer_woocommerce_store_connections WHERE store_url=? AND status='connected'").bind(storeUrl).first<{tenantId:string;secret:string|null}>();
  if(!store?.secret)return fail("WEBHOOK_NOT_CONFIGURED","Configure a WooCommerce webhook secret in the connected store settings.",503);
  let bytes:Uint8Array;
- try{if(!req.body)return fail("INVALID_WEBHOOK","Webhook body is required.",400);const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>30000){await reader.cancel();return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds 30 KB.",413)}chunks.push(value)}bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}}catch{return fail("INVALID_WEBHOOK","Webhook body could not be read.",400)}
+ try{if(!req.body)return fail("INVALID_WEBHOOK","Webhook body is required.",400);const reader=req.body.getReader(),chunks:Uint8Array[]=[];let total=0;while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>30000){await reader.cancel();return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds the encrypted storage limit.",413)}chunks.push(value)}bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}}catch{return fail("INVALID_WEBHOOK","Webhook body could not be read.",400)}
  try{
   const secret=await unseal(env,store.secret),key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]),expected=new Uint8Array(await crypto.subtle.sign("HMAC",key,bytes));
   let supplied:Uint8Array;try{const raw=atob(signature);supplied=Uint8Array.from(raw,x=>x.charCodeAt(0))}catch{return fail("WEBHOOK_SIGNATURE_INVALID","WooCommerce webhook signature is invalid.",401)}
   if(expected.length!==supplied.length||!expected.every((x,i)=>x===supplied[i]))return fail("WEBHOOK_SIGNATURE_INVALID","WooCommerce webhook signature is invalid.",401);
   let payload:any;try{payload=JSON.parse(dec.decode(bytes))}catch{return fail("INVALID_JSON","Webhook payload must be valid JSON.",400)}
   if(!payload||typeof payload!=="object"||Array.isArray(payload))return fail("INVALID_WEBHOOK","Webhook payload must be an object.",400);
-  const serialised=JSON.stringify(payload);if(serialised.length>30000)return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds 30 KB.",413);const encryptedPayload=await seal(env,serialised);
+  const serialised=JSON.stringify(payload);if(serialised.length>21000)return fail("PAYLOAD_TOO_LARGE","Webhook payload exceeds 30 KB.",413);const encryptedPayload=await seal(env,serialised);
   await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_webhook_events(id,tenant_id,provider,external_event_id,topic,payload_json,processing_status) VALUES(?,?,'woocommerce',?,?,?,'received')").bind(id("woo_wh"),store.tenantId,eventId,topic,encryptedPayload).run();
   return out({accepted:true,duplicateSafe:true,topic});
  }catch(cause){return providerFail(cause)}
