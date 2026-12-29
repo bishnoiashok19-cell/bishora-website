@@ -133,6 +133,7 @@ export class AgentRuntimeError extends Error {
       | "AGENT_NOT_FOUND"
       | "AGENT_DISABLED"
       | "TENANT_CONTEXT_REQUIRED"
+      | "TENANT_AGENT_DISABLED"
       | "ROLE_NOT_ALLOWED"
       | "TOOL_NOT_ALLOWED"
       | "INVALID_TOOL_INPUT"
