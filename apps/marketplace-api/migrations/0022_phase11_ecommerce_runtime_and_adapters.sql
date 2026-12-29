@@ -59,3 +59,6 @@ CREATE TABLE IF NOT EXISTS customer_ecommerce_adapter_connections (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE(tenant_id,provider)
 );
+
+ALTER TABLE customer_ecommerce_webhook_events ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE customer_ecommerce_webhook_events ADD COLUMN last_error_code TEXT;
