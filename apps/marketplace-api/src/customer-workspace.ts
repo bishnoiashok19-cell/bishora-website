@@ -2,6 +2,7 @@ import { createOperationalAgentDefinitions } from "../../agent-runtime/src/verti
 import type { AgentDefinition, AgentRole, AgentSession } from "../../agent-runtime/src/index.js";
 import { createMarketplaceVerticalWorkflowService } from "./vertical-workflow-store.js";
 import { handleRealEstateViewingRoutes } from "./real-estate-viewings.js";
+import { handleLocalBusinessBookingRoutes } from "./local-business-bookings.js";
 import { handleRestaurantReservationRoutes } from "./restaurant-reservations.js";
 import { handleRestaurantIntegrationRoutes } from "./restaurant-integrations.js";
 import { handleEcommerceRoutes } from "./ecommerce-integrations.js";
@@ -105,6 +106,8 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  if(ecommerceResponse)return ecommerceResponse;
  const viewingResponse=await handleRealEstateViewingRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
  if(viewingResponse)return viewingResponse;
+ const localBookingResponse=await handleLocalBusinessBookingRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
+ if(localBookingResponse)return localBookingResponse;
  const restaurantResponse=await handleRestaurantReservationRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
  if(restaurantResponse)return restaurantResponse;
  if(path==="/api/customer/restaurant/agent-requests"&&method==="POST"){
