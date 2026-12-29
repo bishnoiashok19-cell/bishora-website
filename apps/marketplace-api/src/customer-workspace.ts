@@ -198,6 +198,73 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   }
  }
 
+
+ const agentLookupMatch=path.match(/^\\/api\\/customer\\/agent-workflows\\/([a-z0-9-]+)\\/lookup$/);
+ if(agentLookupMatch&&method==="POST"){
+  if(!allowed("agents:read"))return err("FORBIDDEN","Agent lookup access denied.",403);
+  const agentSlug=agentLookupMatch[1];
+  const definition=createOperationalAgentDefinitions().find(item=>item.id===agentSlug&&item.vertical!=="clinic");
+  if(!definition)return err("AGENT_NOT_FOUND","This operational agent lookup is not available here.",404);
+  const config=await env.DB.prepare("SELECT p.status,c.tenant_enabled AS tenantEnabled FROM customer_purchased_agents p LEFT JOIN customer_agent_configs c ON c.tenant_id=p.tenant_id AND c.agent_slug=p.agent_slug WHERE p.tenant_id=? AND p.agent_slug=? LIMIT 1")
+   .bind(p.tenantId,agentSlug).first<{status:string;tenantEnabled:number|null}>();
+  if(!config||config.status!=="active"||config.tenantEnabled!==1)return err("AGENT_NOT_ENABLED","This agent must be assigned, activated and enabled for this workspace before lookup.",409);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null,query=str(body?.query,500);
+  if(!body||Object.keys(body).some(key=>key!=="query")||query.length<2)return err("VALIDATION_ERROR","A lookup query of 2 to 500 characters is required.",400);
+  const role:AgentRole=p.role==="business_owner"?"business_owner":"staff";
+  const agent=Object.freeze({...definition,enabled:true});
+  const session:AgentSession=Object.freeze({sessionId:id("session"),tenantId:p.tenantId,agentId:agent.id,principal:Object.freeze({userId:p.userId,tenantId:p.tenantId,role,authenticated:true}),channel:"api",correlationId:id("corr")});
+  try{
+   const result=await createMarketplaceVerticalWorkflowService(env.DB).execute({mode:"lookup",session,agent,conversationId:id("conversation"),query});
+   if(result.mode!=="lookup")return err("LOOKUP_RESULT_INVALID","The agent lookup returned an unexpected result.",500);
+   return out({summary:result.summary,sources:result.sources,observedAt:result.observedAt||null,tenantCatalogOnly:true,providerConnected:false});
+  }catch{return err("AGENT_LOOKUP_FAILED","The tenant catalog lookup could not be completed.",500)}
+ }
+
+ const catalogPath="/api/customer/vertical-catalog";
+ if(path===catalogPath&&method==="GET"){
+  if(!allowed("agents:read"))return err("FORBIDDEN","Catalog access denied.",403);
+  const vertical=str(u.searchParams.get("vertical"),24);
+  if(vertical&&!["real_estate","restaurant","ecommerce","local_services"].includes(vertical))return err("INVALID_VERTICAL","Choose a supported catalog vertical.",400);
+  const rows=vertical
+   ? await env.DB.prepare("SELECT id,vertical,record_type AS recordType,record_json AS record,status,updated_at AS updatedAt FROM customer_vertical_catalog_records WHERE tenant_id=? AND vertical=? ORDER BY updated_at DESC LIMIT 100").bind(p.tenantId,vertical).all()
+   : await env.DB.prepare("SELECT id,vertical,record_type AS recordType,record_json AS record,status,updated_at AS updatedAt FROM customer_vertical_catalog_records WHERE tenant_id=? ORDER BY updated_at DESC LIMIT 100").bind(p.tenantId).all();
+  return out({records:rows.results.map((row:any)=>({...row,record:(()=>{try{return JSON.parse(row.record)}catch{return {}}})()})),providerConnected:false});
+ }
+ if(path===catalogPath&&method==="POST"){
+  if(!allowed("agents:configure"))return err("FORBIDDEN","Catalog configuration denied.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  const vertical=str(body?.vertical,24),recordType=str(body?.recordType,30),record=body?.record;
+  const typeMap:Record<string,string[]>={real_estate:["property","business_policy"],restaurant:["menu_item","business_policy"],ecommerce:["product","business_policy"],local_services:["service","business_policy"]};
+  if(!body||!Object.hasOwn(typeMap,vertical)||!typeMap[vertical].includes(recordType)||!record||typeof record!=="object"||Array.isArray(record))return err("VALIDATION_ERROR","A supported vertical, record type and record object are required.",400);
+  const fields=["name","title","description","location","propertyType","priceLabel","category","serviceArea","hours","policy","features","statusLabel"];
+  const raw=record as Record<string,unknown>;
+  if(Object.keys(raw).some(key=>!fields.includes(key))||Object.keys(raw).length===0)return err("VALIDATION_ERROR","Catalog record contains unsupported fields.",400);
+  const clean:Record<string,unknown>={};
+  for(const [key,value] of Object.entries(raw)){
+   if(typeof value==="string"&&value.trim()&&value.length<=300)clean[key]=value.trim();
+   else if(key==="features"&&Array.isArray(value)&&value.length<=12&&value.every(item=>typeof item==="string"&&item.trim().length<=100))clean[key]=value.map(item=>(item as string).trim());
+   else return err("VALIDATION_ERROR","Catalog values must be bounded plain text.",400);
+  }
+  if(!clean.name&&!clean.title&&!clean.policy&&!clean.description)return err("VALIDATION_ERROR","A name, title, policy or description is required.",400);
+  const serialised=JSON.stringify(clean);if(serialised.length>6000)return err("PAYLOAD_TOO_LARGE","Catalog record exceeds the size limit.",413);
+  const recordId=id("vcat");
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO customer_vertical_catalog_records(id,tenant_id,vertical,record_type,record_json,created_by) VALUES(?,?,?,?,?,?)").bind(recordId,p.tenantId,vertical,recordType,serialised,p.userId),
+   auditStatement(env,p,"vertical.catalog.record_created","vertical_catalog",recordId),
+  ]);
+  return out({created:true,recordId,providerConnected:false,liveAvailabilityVerified:false},201);
+ }
+ const catalogRecordMatch=path.match(/^\\/api\\/customer\\/vertical-catalog\\/([A-Za-z0-9_-]{1,100})$/);
+ if(catalogRecordMatch&&method==="PATCH"){
+  if(!allowed("agents:configure"))return err("FORBIDDEN","Catalog configuration denied.",403);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  if(!body||Object.keys(body).some(key=>key!=="status")||!["active","archived"].includes(String(body.status)))return err("VALIDATION_ERROR","Status must be active or archived.",400);
+  const changed=await env.DB.prepare("UPDATE customer_vertical_catalog_records SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=?").bind(body.status,p.tenantId,catalogRecordMatch[1]).run();
+  if(!changed.meta.changes)return err("CATALOG_RECORD_NOT_FOUND","Catalog record was not found in this workspace.",404);
+  await audit(env,p,"vertical.catalog.record_status_updated","vertical_catalog",catalogRecordMatch[1]);
+  return out({updated:true,status:body.status});
+ }
+
  const verticalRequests="/api/customer/vertical-requests";
  if(path===verticalRequests&&method==="GET"){
   if(!allowed("agents:read"))return err("FORBIDDEN","Vertical request access denied.",403);
