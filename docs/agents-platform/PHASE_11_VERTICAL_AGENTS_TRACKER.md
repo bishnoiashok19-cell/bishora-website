@@ -150,3 +150,34 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 ### Current truthful status
 
 **Shared workflow foundation added; item 4 remains IN PROGRESS.** The new service is source code, not proof of live provider integration or production operation. Keep all six agent definitions disabled until concrete adapters, authenticated route wiring, tests and owner approval are complete.
+
+
+## Additional source implementation — tenant-owned vertical catalog and read-only lookup (2026-12-29)
+
+- Added Marketplace migration `0014_phase11_vertical_catalog_records.sql` for tenant-owned, auditable catalog records. Supported record types are property, restaurant menu item, ecommerce product, local-business service and business policy.
+- Added `apps/marketplace-api/src/vertical-catalog.ts` with D1-backed read-only adapters for Real Estate, Restaurant, E-commerce product catalogue and Local Business. Reads are scoped by the verified tenant and vertical; returned fields are explicitly allowlisted.
+- Wired these adapters into `createMarketplaceVerticalWorkflowService`.
+- Added authenticated customer workspace APIs:
+  - `GET /api/customer/vertical-catalog` (optional vertical filter)
+  - `POST /api/customer/vertical-catalog` (tenant-scoped, bounded allowlisted record creation)
+  - `PATCH /api/customer/vertical-catalog/:id` (archive/activate a tenant-owned record)
+  - `POST /api/customer/agent-workflows/:agentSlug/lookup` (read-only lookup, only for an assigned active and tenant-enabled agent)
+- Added automated tests for vertical adapter registration, tenant-scoped SQL bindings, allowlisted result fields and malformed-record handling.
+- These catalog records are tenant-maintained source data, not external provider connections. They do not prove live property availability, restaurant table availability, ecommerce order status, staff calendar availability or booking confirmation. Ecommerce adapter currently exposes product/policy catalogue only; verified customer/order lookup still requires a store provider and customer-authentication integration.
+- Migration `0014` is source-only and has not been applied to any database. No production database, deployment, credentials or `main` branch were touched.
+
+### Remaining blockers after this slice
+
+1. Customer workspace frontend still needs catalog management, request inbox, assignment and handoff UI.
+2. Clinic appointment creation/confirmation requires a separate staff-approved appointment repository/action adapter; the current clinic tool is read-only availability lookup.
+3. Real Estate viewing calendar/provider connection and authoritative availability still require a selected provider and tenant-owned credentials.
+4. Restaurant reservation/availability connection still requires a selected provider and tenant-owned credentials.
+5. E-commerce verified customer/order/return connection still requires a selected store provider, authentication contract and tenant-owned credentials.
+6. Local Business staff calendar and booking connection still requires a calendar/booking provider and tenant-owned credentials.
+7. Sales CRM remains deliberately excluded from item 4; CRM provider integration remains item 5. The current CRM-free lead intake and staff handoff can be used without claiming CRM synchronization.
+8. Tenant enablement is enforced on the new authenticated request and lookup APIs, but the model-turn runtime gateway and all customer-facing frontend entry points still need to enforce the same authoritative setting.
+9. End-to-end tests, migration validation and consolidated Phase 12 testing remain pending. Do not run remote migrations or enable live agents without owner-approved staging credentials and a test tenant.
+
+### Updated decision
+
+**Item 4 remains IN PROGRESS.** Source-level catalog and read-only lookup capability has been added for four non-clinic verticals, and the CRM-free Sales lead intake remains available through the existing request queue. Provider-dependent write/confirmation workflows, clinic booking, frontend integration, runtime gateway enforcement and full end-to-end verification are not complete.
