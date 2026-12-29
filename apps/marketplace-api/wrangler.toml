@@ -14,6 +14,7 @@ ALLOWED_ORIGINS = "https://bishora.com,https://www.bishora.com,http://localhost:
 FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
 DEMO_SESSION_MINUTES = "30"
 DEMO_MESSAGE_LIMIT = "10"
+SHOPIFY_API_VERSION = "2025-10"
 
 [[r2_buckets]]
 binding = "KNOWLEDGE_BUCKET"
