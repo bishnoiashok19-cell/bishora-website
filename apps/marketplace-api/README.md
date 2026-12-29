@@ -217,3 +217,18 @@ WooCommerce credentials use the existing `PROVIDER_TOKEN_ENCRYPTION_KEY` Worker 
 Shopify signed webhook intake is available at `POST /api/webhooks/shopify`. Set `SHOPIFY_WEBHOOK_SECRET` as a Worker secret. The handler validates the raw-body HMAC, maps the shop to an active tenant and stores duplicate-safe event records. It does not yet process webhook payloads into order read models or customer notifications.
 
 See `docs/agents-platform/PHASE_11_ECOMMERCE_PROVIDER_EXTENSIONS.md` and the superseding audit section in `PHASE_11_ECOMMERCE_PROGRESS.md`. These remain source-only changes until approved migrations, provider credentials and consolidated verification are completed.
+
+
+### WooCommerce return, refund and signed webhook extensions
+
+Migration `0021_phase11_woocommerce_returns.sql` adds tenant-scoped WooCommerce return requests and refund action records, plus an encrypted per-store webhook signing secret.
+
+The WooCommerce connection endpoint accepts an optional `webhookSecret` (stored encrypted using `PROVIDER_TOKEN_ENCRYPTION_KEY`). Configure the WooCommerce webhook delivery URL as `POST /api/webhooks/woocommerce`, with the same secret in WooCommerce. Supported signed topics are `order.created`, `order.updated` and `order.deleted`; raw-body HMAC-SHA256 is verified before duplicate-safe event persistence.
+
+Authenticated workspace return endpoints:
+- `POST /api/customer/ecommerce/woocommerce/returns` — verifies order ID, billing email and billing postcode, then persists selected eligible line items as a request for staff review.
+- `GET /api/customer/ecommerce/woocommerce/returns?status=requested` — lists tenant-scoped requests.
+- `PATCH /api/customer/ecommerce/woocommerce/returns/:id` — manager approval/rejection.
+- `POST /api/customer/ecommerce/woocommerce/returns/:id/refund` — manager-only refund after approval, with an idempotency key.
+
+Refund execution is a real WooCommerce REST mutation when connected credentials permit it; do not invoke until a manager has reviewed the request and the consolidated verification pass is complete. WooCommerce webhook event processing into live order read models/notifications remains pending; signed event intake and persistence are implemented.
