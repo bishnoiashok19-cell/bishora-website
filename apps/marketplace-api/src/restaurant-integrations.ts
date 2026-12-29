@@ -42,7 +42,8 @@ export async function handleRestaurantOAuthCallback(req:Request,env:IntegrationE
  if(!row||!["google_calendar","microsoft_calendar"].includes(row.provider)||row.consumedAt||Date.parse(row.expiresAt)<=Date.now())return error("OAUTH_STATE_INVALID","The connection request expired or was already used. Start again from the workspace.",400);
  const provider=row.provider as "google_calendar"|"microsoft_calendar";
  const config=providerConfig(env,provider);if(!config.clientId||!config.clientSecret||!config.redirectUri)return error("OAUTH_NOT_CONFIGURED","The calendar provider OAuth credentials and redirect URI are not configured.",503);
- await env.DB.prepare("UPDATE customer_provider_oauth_states SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE state_hash=? AND consumed_at IS NULL").bind(stateHash).run();
+ const consumed=await env.DB.prepare("UPDATE customer_provider_oauth_states SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE state_hash=? AND consumed_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(stateHash).run();
+ if(!consumed.meta.changes)return error("OAUTH_STATE_INVALID","The connection request expired or was already used. Start again from the workspace.",400);
  try{
   const tokens=await formPost(config.token,{client_id:config.clientId,client_secret:config.clientSecret,code,grant_type:"authorization_code",redirect_uri:config.redirectUri});
   const access=typeof tokens.access_token==="string"?tokens.access_token:"",refresh=typeof tokens.refresh_token==="string"?tokens.refresh_token:"",expires=Number(tokens.expires_in||3600),scope=typeof tokens.scope==="string"?tokens.scope:config.scope;
