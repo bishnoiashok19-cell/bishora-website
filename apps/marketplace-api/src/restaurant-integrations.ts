@@ -100,13 +100,13 @@ async function refreshAccessToken(env:IntegrationEnv,connection:Connection):Prom
  if(!config.clientId||!config.clientSecret)throw new Error("CALENDAR_OAUTH_NOT_CONFIGURED");
  const tokens=await formPost(config.token,{client_id:config.clientId,client_secret:config.clientSecret,refresh_token:refresh,grant_type:"refresh_token"});
  const access=typeof tokens.access_token==="string"?tokens.access_token:"";if(!access)throw new Error("CALENDAR_ACCESS_TOKEN_MISSING");
- const expires=Number(tokens.expires_in||3600),encrypted=await encrypt(env,access);
- await env.DB.prepare("UPDATE customer_provider_connections SET encrypted_access_token=?,expires_at=?,status='connected',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND provider=?").bind(encrypted,new Date(Date.now()+Math.max(60,expires)*1000).toISOString(),connection.tenantId,connection.provider).run();
+ const expires=Number(tokens.expires_in||3600),encrypted=await encrypt(env,access),rotated=typeof tokens.refresh_token==="string"&&tokens.refresh_token?await encrypt(env,tokens.refresh_token):connection.refreshToken;
+ await env.DB.prepare("UPDATE customer_provider_connections SET encrypted_access_token=?,encrypted_refresh_token=?,expires_at=?,status='connected',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND provider=?").bind(encrypted,rotated,new Date(Date.now()+Math.max(60,expires)*1000).toISOString(),connection.tenantId,connection.provider).run();
  return access;
 }
 async function providerRequest(url:string,token:string,init:RequestInit={}){
  const response=await fetch(url,{...init,headers:{...(init.headers||{}),"authorization":"Bearer "+token,"content-type":"application/json"}});
- if(!response.ok){if(response.status===401||response.status===403)throw new Error("PROVIDER_AUTH_FAILED");if(response.status===429||response.status>=500)throw new Error("PROVIDER_TEMPORARY_FAILURE");throw new Error("PROVIDER_REQUEST_REJECTED")}
+ if(!response.ok){if(init.method==="DELETE"&&response.status===404)return null;if(response.status===401||response.status===403)throw new Error("PROVIDER_AUTH_FAILED");if(response.status===429||response.status>=500)throw new Error("PROVIDER_TEMPORARY_FAILURE");if(response.status===409)throw new Error("PROVIDER_CONFLICT");throw new Error("PROVIDER_REQUEST_REJECTED")}
  return response.status===204?null:response.json().catch(()=>null);
 }
 function safeHtml(value:string){return value.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]||c))}
@@ -129,12 +129,15 @@ async function sendCalendarEvent(env:IntegrationEnv,connection:Connection,reserv
   const base="https://www.googleapis.com/calendar/v3/calendars/primary/events";
   if(eventType==="cancelled"){if(existingEventId)await providerRequest(base+"/"+encodeURIComponent(existingEventId),token,{method:"DELETE"});return null}
   const eventId=(await digest("bishora-reservation-"+String(reservation.id))).slice(0,32);
-  const data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({id:eventId,summary,description,start:{dateTime:start,timeZone:reservation.timezone||"Asia/Kolkata"},end:{dateTime:end,timeZone:reservation.timezone||"Asia/Kolkata"},extendedProperties:{private:{bishoraReservationId:String(reservation.id)}}})}) as Record<string,unknown>|null;
+  let data:Record<string,unknown>|null=null;
+  try{data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({id:eventId,summary,description,start:{dateTime:start,timeZone:reservation.timezone||"Asia/Kolkata"},end:{dateTime:end,timeZone:reservation.timezone||"Asia/Kolkata"},extendedProperties:{private:{bishoraReservationId:String(reservation.id)}}})}) as Record<string,unknown>|null}
+  catch(cause){if(!(cause instanceof Error)||cause.message!=="PROVIDER_CONFLICT")throw cause;data=await providerRequest(base+"/"+eventId,token) as Record<string,unknown>|null}
   return typeof data?.id==="string"?data.id:null;
  }
  const base="https://graph.microsoft.com/v1.0/me/events";
+ const graphTimeZone=reservation.timezone==="Asia/Kolkata"?"India Standard Time":reservation.timezone||"UTC";
  if(eventType==="cancelled"){if(existingEventId)await providerRequest(base+"/"+encodeURIComponent(existingEventId),token,{method:"DELETE"});return null}
- const data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({subject:summary,body:{contentType:"text",content:description},start:{dateTime:start,timeZone:reservation.timezone||"Asia/Kolkata"},end:{dateTime:end,timeZone:reservation.timezone||"Asia/Kolkata"},transactionId:"bishora-"+String(reservation.id)})}) as Record<string,unknown>|null;
+ const data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({subject:summary,body:{contentType:"text",content:description},start:{dateTime:start,timeZone:graphTimeZone},end:{dateTime:end,timeZone:graphTimeZone},transactionId:"bishora-"+String(reservation.id)})}) as Record<string,unknown>|null;
  return typeof data?.id==="string"?data.id:null;
 }
 function retryDelay(attempt:number){return Math.min(6*60*60,30*Math.pow(2,Math.max(0,attempt-1)))}
