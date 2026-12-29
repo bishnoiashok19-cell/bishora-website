@@ -17,7 +17,7 @@ export async function enqueueLocalBusinessNotifications(db:LocalBookingDb,tenant
  if(tenant?.phone&&tenant.phone.length>=5&&tenant.phone.length<=180)add("staff","whatsapp",tenant.phone);
  if(/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(customerContact)&&customerContact.length<=180){
   if(customerContact!==tenant?.email)add("customer","email",customerContact);
- }else if(/^\+?[0-9 ()-]{7,20}$/.test(customerContact)&&customerContact.replace(/\\D/g,"").length>=7&&customerContact!==tenant?.phone){
+ }else if(/^\+?[0-9 ()-]{7,20}$/.test(customerContact)&&customerContact.replace(/\D/g,"").length>=7&&customerContact!==tenant?.phone){
   add("customer","whatsapp",customerContact);
  }
  if(statements.length)await db.batch(statements);
