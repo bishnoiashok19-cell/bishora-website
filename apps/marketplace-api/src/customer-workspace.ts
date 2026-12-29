@@ -1,3 +1,7 @@
+import { createOperationalAgentDefinitions } from "../../agent-runtime/src/vertical-workflows.js";
+import type { AgentRole, AgentSession } from "../../agent-runtime/src/index.js";
+import { createMarketplaceVerticalWorkflowService } from "./vertical-workflow-store.js";
+
 type CustomerEnv = { DB:D1Database; KNOWLEDGE_BUCKET?:R2Bucket; FIREBASE_PROJECT_ID?:string };
 type Claims={sub:string;email:string;email_verified?:boolean;name?:string;aud:string;iss:string;exp:number;iat:number;auth_time:number};
 type Principal={userId:string;tenantId:string;membershipId:string;role:"business_owner"|"workspace_admin"|"manager"|"staff"|"viewer"};
@@ -153,6 +157,45 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
    auditStatement(env,p,"agent.draft.review_requested","agent_draft",reviewMatch[1]),
   ]);
   return out({submittedForReview:true,status:"review_requested"});
+ }
+
+ const agentWorkflowMatch=path.match(/^\\/api\\/customer\\/agent-workflows\\/([a-z0-9-]+)\\/requests$/);
+ if(agentWorkflowMatch&&method==="POST"){
+  if(!allowed("agents:configure"))return err("FORBIDDEN","Only authorised workspace members can submit agent workflow requests.",403);
+  const agentSlug=agentWorkflowMatch[1];
+  const definition=createOperationalAgentDefinitions().find(item=>item.id===agentSlug&&item.vertical!=="clinic");
+  if(!definition)return err("AGENT_NOT_FOUND","This operational agent workflow is not available here.",404);
+  const config=await env.DB.prepare(
+   "SELECT p.status,c.tenant_enabled AS tenantEnabled,c.human_handoff_enabled AS handoffEnabled FROM customer_purchased_agents p LEFT JOIN customer_agent_configs c ON c.tenant_id=p.tenant_id AND c.agent_slug=p.agent_slug WHERE p.tenant_id=? AND p.agent_slug=? LIMIT 1",
+  ).bind(p.tenantId,agentSlug).first<{status:string;tenantEnabled:number|null;handoffEnabled:number|null}>();
+  if(!config||config.status!=="active"||config.tenantEnabled!==1)return err("AGENT_NOT_ENABLED","This agent must be assigned, activated and enabled for this workspace before it can accept requests.",409);
+  if(config.handoffEnabled!==1)return err("HANDOFF_DISABLED","Human handoff must remain enabled for request workflows.",409);
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  if(!body||Object.keys(body).some(key=>!["requestType","payload","idempotencyKey"].includes(key))||!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload))return err("VALIDATION_ERROR","Provide only requestType, payload and idempotencyKey.",400);
+  const requestType=str(body.requestType,32),idempotencyKey=str(body.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  if(idempotencyKey.length<8)return err("IDEMPOTENCY_KEY_REQUIRED","Provide an Idempotency-Key of at least 8 characters so retries cannot create duplicate requests.",400);
+  const role:AgentRole=p.role==="business_owner"?"business_owner":"staff";
+  const agent=Object.freeze({...definition,enabled:true});
+  const session:AgentSession=Object.freeze({
+   sessionId:id("session"),tenantId:p.tenantId,agentId:agent.id,
+   principal:Object.freeze({userId:p.userId,tenantId:p.tenantId,role,authenticated:true}),
+   channel:"api",correlationId:id("corr"),
+  });
+  try{
+   const service=createMarketplaceVerticalWorkflowService(env.DB);
+   const result=await service.execute({
+    mode:"request",session,agent,conversationId:id("conversation"),
+    requestType:requestType as import("../../agent-runtime/src/vertical-workflows.js").VerticalRequestType,
+    payload:body.payload as Record<string,unknown>,idempotencyKey,
+   });
+   if(result.mode!=="request")return err("WORKFLOW_RESULT_INVALID","The request workflow did not return a request receipt.",500);
+   await audit(env,p,"agent.workflow.request_received","vertical_request",result.request.id);
+   return out({created:result.request.created,requestId:result.request.id,status:result.request.status,handoffId:result.handoffId,externalActionTaken:false},result.request.created?201:200);
+  }catch(cause){
+   const code=cause instanceof Error?cause.message:"";
+   if(["REQUEST_TYPE_NOT_ALLOWED_FOR_VERTICAL","REQUEST_FIELD_NOT_ALLOWED","REQUEST_FIELD_TYPE_INVALID","REQUEST_FIELD_LENGTH_INVALID","REQUEST_DETAILS_REQUIRED","IDEMPOTENCY_KEY_INVALID"].includes(code))return err("VALIDATION_ERROR","The request type or fields are not allowed for this agent.",400);
+   return err("AGENT_WORKFLOW_FAILED","The request could not be safely stored and handed to staff. Please retry with the same idempotency key.",500);
+  }
  }
 
  const verticalRequests="/api/customer/vertical-requests";
