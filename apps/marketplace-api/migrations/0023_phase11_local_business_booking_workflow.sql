@@ -62,3 +62,17 @@ CREATE TABLE IF NOT EXISTS customer_local_business_public_chat_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_local_business_public_chat_messages
   ON customer_local_business_public_chat_messages(tenant_id,session_id,created_at);
+
+-- Database-level guard closes concurrent assigned-staff overlap races.
+CREATE TRIGGER IF NOT EXISTS trg_local_service_slot_staff_overlap_insert
+BEFORE INSERT ON customer_local_service_booking_slots
+WHEN NEW.status='open' AND NEW.assigned_staff_id IS NOT NULL
+ AND EXISTS(
+   SELECT 1 FROM customer_local_service_booking_slots s
+   WHERE s.tenant_id=NEW.tenant_id AND s.status='open'
+     AND s.assigned_staff_id=NEW.assigned_staff_id
+     AND s.starts_at<NEW.ends_at AND s.ends_at>NEW.starts_at
+ )
+BEGIN
+  SELECT RAISE(ABORT,'LOCAL_BOOKING_SLOT_OVERLAP');
+END;
