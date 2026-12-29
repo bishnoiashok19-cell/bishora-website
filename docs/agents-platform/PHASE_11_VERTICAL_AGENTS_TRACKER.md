@@ -235,6 +235,7 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - Added migration `0024_phase11_local_business_notifications_calendar.sql` for durable local-business notification outbox and Google/Outlook calendar sync jobs.
 - Wired booking request/approval/rejection/cancellation events into the business-contact email/WhatsApp outbox and confirmed/cancelled events into the tenant calendar-sync queue.
 - Extended the existing scheduled provider worker to process local-business notifications and Google/Outlook events with bounded retries, idempotent external event mapping and blocked-job recovery after OAuth connection.
+- Added `docs/agents-platform/PHASE_11_LOCAL_BUSINESS_PROVIDER_SETUP.md` covering AI secrets, encryption, Resend, WhatsApp template configuration, Google/Outlook OAuth, staging verification and owner approval.
 
 ### Important boundaries / not yet complete
 - Migration 0023 is source-only and has not been applied to local, staging or production D1.
