@@ -139,7 +139,7 @@ Tenant-authenticated billing routes are mounted from `src/billing.ts`:
 
 Migration `0005_saas_billing.sql` adds trial/period/cancellation fields, invoices, payment attempts, plan-change requests and webhook idempotency storage. It also seeds a Free plan. Migration `0006_trial_uniqueness.sql` adds a database-level one-trial-per-workspace constraint to close concurrent trial-start races. Migrations 0005, 0006 and 0007 are source only and have not been applied. No real payment gateway, recurring charge, invoice generation or provider webhook is active. See `docs/agents-platform/PHASE_8_PROGRESS.md` for the implementation boundary and remaining work.
 
-An hourly Worker scheduled handler now runs source-level billing housekeeping: expire elapsed trials, honour period-end cancellations and apply scheduled downgrades at their effective boundary. It does not charge, renew or process payment-provider events. It checks that the billing migration exists before processing. The cron is configured in Wrangler but is not active until an approved deployment. No tests, typechecks, builds or migrations have been run for this change.
+A five-minute Worker scheduled handler now runs source-level billing housekeeping and restaurant provider delivery: expire elapsed trials, honour period-end cancellations and apply scheduled downgrades at their effective boundary. It does not charge, renew or process payment-provider events. It checks that the billing migration exists before processing. The cron is configured in Wrangler but is not active until an approved deployment. No tests, typechecks, builds or migrations have been run for this change.
 
 ### Atomic monthly message quota — source implementation
 
