@@ -82,14 +82,14 @@ export async function handleWooCommerceRoutes(req:Request,env:WooEnv,p:WooPrinci
  if(path==="/api/customer/ecommerce/woocommerce/returns"&&method==="POST"){
   if(!canRead)return fail("FORBIDDEN","Return request access denied.",403);
   const b=await req.json().catch(()=>null) as Record<string,unknown>|null;
-  const orderId=clean(b?.orderId,30),email=clean(b?.email,180).toLowerCase(),postcode=clean(b?.postcode,20).toUpperCase().replace(/\\s+/g,""),reason=clean(b?.reason,80),note=clean(b?.note,500),key=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
+  const orderId=clean(b?.orderId,30),email=clean(b?.email,180).toLowerCase(),postcode=clean(b?.postcode,20).toUpperCase().replace(/\s+/g,""),reason=clean(b?.reason,80),note=clean(b?.note,500),key=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
   const items=Array.isArray(b?.items)?b.items:[],cleanItems=items.map((x:any)=>({itemId:String(x?.itemId||""),quantity:Number(x?.quantity)}));
-  if(!b||Object.keys(b).some(k=>!["orderId","email","postcode","reason","note","items","idempotencyKey"].includes(k))||!/^[0-9]+$/.test(orderId)||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)||postcode.length<3||reason.length<3||key.length<8||cleanItems.length<1||cleanItems.length>20||cleanItems.some(x=>!/^\\d+$/.test(x.itemId)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>100))return fail("VALIDATION_ERROR","Verified order details, a reason, one or more valid line items and an idempotency key are required.",400);
+  if(!b||Object.keys(b).some(k=>!["orderId","email","postcode","reason","note","items","idempotencyKey"].includes(k))||!/^[0-9]+$/.test(orderId)||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)||postcode.length<3||reason.length<3||key.length<8||cleanItems.length<1||cleanItems.length>20||cleanItems.some(x=>!/^\d+$/.test(x.itemId)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>100))return fail("VALIDATION_ERROR","Verified order details, a reason, one or more valid line items and an idempotency key are required.",400);
   try{
    const prior=await env.DB.prepare("SELECT id,status,order_id AS orderId FROM customer_woocommerce_return_requests WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,key).first<any>();
    if(prior)return out({created:false,replayed:true,returnRequest:{id:prior.id,status:prior.status,orderId:prior.orderId}});
    const order=await wooRequest(env,store,"orders/"+encodeURIComponent(orderId));
-   if(String(order.id)!==orderId||String(order.billing?.email||"").toLowerCase()!==email||String(order.billing?.postcode||"").toUpperCase().replace(/\\s+/g,"")!==postcode)return fail("ORDER_NOT_FOUND","No matching order was found for those verification details.",404);
+   if(String(order.id)!==orderId||String(order.billing?.email||"").toLowerCase()!==email||String(order.billing?.postcode||"").toUpperCase().replace(/\s+/g,"")!==postcode)return fail("ORDER_NOT_FOUND","No matching order was found for those verification details.",404);
    if(!["completed","processing"].includes(String(order.status)))return fail("ORDER_NOT_RETURNABLE","Only completed or processing orders can be submitted for return review.",409);
    const selected=[] as Array<{itemId:string;productId:number;name:string;quantity:number;refundAmount:string}>;
    for(const item of cleanItems){
@@ -112,7 +112,7 @@ export async function handleWooCommerceRoutes(req:Request,env:WooEnv,p:WooPrinci
   const rows=status?await env.DB.prepare("SELECT id,order_id AS orderId,order_number AS orderNumber,items_json AS items,reason,customer_note AS customerNote,status,created_at AS createdAt,reviewed_at AS reviewedAt FROM customer_woocommerce_return_requests WHERE tenant_id=? AND status=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId,status).all<any>():await env.DB.prepare("SELECT id,order_id AS orderId,order_number AS orderNumber,items_json AS items,reason,customer_note AS customerNote,status,created_at AS createdAt,reviewed_at AS reviewedAt FROM customer_woocommerce_return_requests WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100").bind(p.tenantId).all<any>();
   return out({returns:rows.results.map((x:any)=>({...x,items:JSON.parse(x.items||"[]")}))});
  }
- const reviewReturn=path.match(/^\\/api\\/customer\\/ecommerce\\/woocommerce\\/returns\\/([A-Za-z0-9_-]+)$/);
+ const reviewReturn=path.match(/^\/api\/customer\/ecommerce\/woocommerce\/returns\/([A-Za-z0-9_-]+)$/);
  if(reviewReturn&&method==="PATCH"){
   if(!canConfigure||!manager(p.role))return fail("FORBIDDEN","Only workspace managers can approve or reject returns.",403);
   const b=await req.json().catch(()=>null) as Record<string,unknown>|null,status=clean(b?.status,20);
@@ -121,7 +121,7 @@ export async function handleWooCommerceRoutes(req:Request,env:WooEnv,p:WooPrinci
   if(!changed.meta.changes)return fail("RETURN_NOT_FOUND_OR_REVIEWED","Return request was not found or already reviewed.",404);
   await audit(env,p,"ecommerce.woocommerce.return."+status,reviewReturn[1]);return out({updated:true,status});
  }
- const refundReturn=path.match(/^\\/api\\/customer\\/ecommerce\\/woocommerce\\/returns\\/([A-Za-z0-9_-]+)\\/refund$/);
+ const refundReturn=path.match(/^\/api\/customer\/ecommerce\/woocommerce\/returns\/([A-Za-z0-9_-]+)\/refund$/);
  if(refundReturn&&method==="POST"){
   if(!canConfigure||!manager(p.role))return fail("FORBIDDEN","Only workspace managers can issue WooCommerce refunds.",403);
   const b=await req.json().catch(()=>null) as Record<string,unknown>|null,key=clean(b?.idempotencyKey||req.headers.get("Idempotency-Key"),160);
