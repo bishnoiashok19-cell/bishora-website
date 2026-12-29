@@ -159,7 +159,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   return out({submittedForReview:true,status:"review_requested"});
  }
 
- const agentWorkflowMatch=path.match(/^\\/api\\/customer\\/agent-workflows\\/([a-z0-9-]+)\\/requests$/);
+ const agentWorkflowMatch=path.match(/^\/api\/customer\/agent-workflows\/([a-z0-9-]+)\/requests$/);
  if(agentWorkflowMatch&&method==="POST"){
   if(!allowed("agents:configure"))return err("FORBIDDEN","Only authorised workspace members can submit agent workflow requests.",403);
   const agentSlug=agentWorkflowMatch[1];
