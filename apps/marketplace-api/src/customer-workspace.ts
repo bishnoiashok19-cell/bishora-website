@@ -3,8 +3,9 @@ import type { AgentDefinition, AgentRole, AgentSession } from "../../agent-runti
 import { createMarketplaceVerticalWorkflowService } from "./vertical-workflow-store.js";
 import { handleRealEstateViewingRoutes } from "./real-estate-viewings.js";
 import { handleRestaurantReservationRoutes } from "./restaurant-reservations.js";
+import { handleRestaurantIntegrationRoutes } from "./restaurant-integrations.js";
 
-type CustomerEnv = { DB:D1Database; KNOWLEDGE_BUCKET?:R2Bucket; FIREBASE_PROJECT_ID?:string };
+type CustomerEnv = { DB:D1Database; KNOWLEDGE_BUCKET?:R2Bucket; FIREBASE_PROJECT_ID?:string; PROVIDER_TOKEN_ENCRYPTION_KEY?:string; RESEND_API_KEY?:string; EMAIL_FROM?:string; WHATSAPP_TEMPLATE_NAME?:string; WHATSAPP_TEMPLATE_LANGUAGE?:string; WHATSAPP_GRAPH_API_VERSION?:string; GOOGLE_OAUTH_CLIENT_ID?:string; GOOGLE_OAUTH_CLIENT_SECRET?:string; GOOGLE_OAUTH_REDIRECT_URI?:string; MICROSOFT_OAUTH_CLIENT_ID?:string; MICROSOFT_OAUTH_CLIENT_SECRET?:string; MICROSOFT_OAUTH_REDIRECT_URI?:string };
 type Claims={sub:string;email:string;email_verified?:boolean;name?:string;aud:string;iss:string;exp:number;iat:number;auth_time:number};
 type Principal={userId:string;tenantId:string;membershipId:string;role:"business_owner"|"workspace_admin"|"manager"|"staff"|"viewer"};
 const perms:Record<Principal["role"],string[]>={business_owner:["profile:read","profile:write","agents:read","agents:configure","knowledge:read","knowledge:write","conversations:read","usage:read","team:read","team:manage"],workspace_admin:["profile:read","profile:write","agents:read","agents:configure","knowledge:read","knowledge:write","conversations:read","usage:read","team:read","team:manage"],manager:["profile:read","agents:read","agents:configure","knowledge:read","knowledge:write","conversations:read","usage:read","team:read"],staff:["profile:read","agents:read","knowledge:read","conversations:read"],viewer:["profile:read","agents:read","usage:read","team:read"]};
@@ -93,6 +94,8 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  }
  const p=await principal(req,env);if(!p)return err("WORKSPACE_AUTH_REQUIRED","Sign in and select an active workspace.",401);
  const allowed=(permission:string)=>perms[p.role].includes(permission);
+ const integrationResponse=await handleRestaurantIntegrationRoutes(req,env,p,allowed("agents:read"),allowed("agents:configure"));
+ if(integrationResponse)return integrationResponse;
  const viewingResponse=await handleRealEstateViewingRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
  if(viewingResponse)return viewingResponse;
  const restaurantResponse=await handleRestaurantReservationRoutes(req,env.DB,p,allowed("agents:read"),allowed("agents:configure"));
