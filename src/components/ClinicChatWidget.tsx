@@ -7,7 +7,7 @@ type Doctor = { id: string; name: string; specialty?: string };
 type Service = { id: string; name: string; durationMinutes: number; feeMinor: number; currency: string };
 type Slot = { id: string; startsAt: string; endsAt: string; doctorId: string; serviceId: string };
 
-const apiBase = (import.meta.env.VITE_CLINIC_API_URL || '').replace(/\\/+$/, '');
+const apiBase = (import.meta.env.VITE_CLINIC_API_URL || '').replace(/\/+$/, '');
 const clinicSlug = (import.meta.env.VITE_CLINIC_CHAT_SLUG || '').trim();
 
 export function ClinicChatWidget() {
