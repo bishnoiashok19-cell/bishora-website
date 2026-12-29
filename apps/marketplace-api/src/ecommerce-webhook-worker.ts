@@ -17,10 +17,10 @@ function orderProjection(provider:"shopify"|"woocommerce",payload:any){
 }
 /** Project verified webhook inbox events into tenant-scoped order snapshots and notification outbox records. */
 export async function processEcommerceWebhookEvents(env:WorkerEnv,limit=25){
- const rows=await env.DB.prepare("SELECT id,tenant_id AS tenantId,provider,external_event_id AS eventId,topic,payload_json AS payloadJson FROM customer_ecommerce_webhook_events WHERE processing_status='received' ORDER BY received_at LIMIT ?").bind(Math.min(Math.max(limit,1),100)).all<any>();
+ const rows=await env.DB.prepare("SELECT id,tenant_id AS tenantId,provider,external_event_id AS eventId,topic,payload_json AS payloadJson FROM customer_ecommerce_webhook_events WHERE processing_status IN ('received','failed') AND attempts<8 ORDER BY received_at LIMIT ?").bind(Math.min(Math.max(limit,1),100)).all<any>();
  let processed=0,ignored=0,failed=0;
  for(const row of rows.results){
-  const claim=await env.DB.prepare("UPDATE customer_ecommerce_webhook_events SET processing_status='failed' WHERE id=? AND processing_status='received'").bind(row.id).run();
+  const claim=await env.DB.prepare("UPDATE customer_ecommerce_webhook_events SET processing_status='failed',attempts=attempts+1,last_error_code=NULL WHERE id=? AND processing_status IN ('received','failed') AND attempts<8").bind(row.id).run();
   if(!claim.meta.changes)continue;
   try{
    const payload=JSON.parse(row.payloadJson||"{}"),provider=row.provider as "shopify"|"woocommerce";
@@ -39,7 +39,7 @@ export async function processEcommerceWebhookEvents(env:WorkerEnv,limit=25){
    await env.DB.prepare("UPDATE customer_ecommerce_webhook_events SET processing_status='processed',processed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(row.id).run();processed++;
   }catch{
    // Keep the event retryable without storing provider response bodies or customer payload in logs.
-   await env.DB.prepare("UPDATE customer_ecommerce_webhook_events SET processing_status='received' WHERE id=? AND processing_status='failed'").bind(row.id).run();failed++;
+   await env.DB.prepare("UPDATE customer_ecommerce_webhook_events SET processing_status='failed',last_error_code='WEBHOOK_PROCESSING_FAILED' WHERE id=? AND processing_status='failed'").bind(row.id).run();failed++;
   }
  }
  return {processed,ignored,failed};
