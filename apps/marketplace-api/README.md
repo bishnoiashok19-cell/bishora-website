@@ -171,3 +171,31 @@ Workspace integration routes:
 Required server-side configuration and WhatsApp template contract are documented in `docs/agents-platform/PHASE_11_RESTAURANT_PROVIDER_SETUP.md`. Configure provider secrets as Worker secrets; do not commit them or place them in browser code.
 
 Implementation boundary: provider credentials, OAuth application registration, Meta template approval, customer consent, migrations, deployment and live provider delivery are environment/owner operations. No provider is connected by code changes alone. The migration files have not been applied, no production data was changed, and no tests/typechecks/builds were run during this implementation pass.
+
+
+## Phase 11 — E-commerce order / return workflow (source implementation)
+
+The Shopify-backed workflow is tenant-scoped and is mounted from `src/ecommerce-integrations.ts`.
+
+- Migration `0019_phase11_ecommerce_order_return_workflow.sql` creates encrypted store connections, return requests and idempotent external-action records.
+- Store setup verifies the Shopify Admin API token and required scopes before saving it encrypted with AES-GCM.
+- Product search, verified order lookup (order number + customer email + shipping postal code), order status, fulfillment tracking and provider ETA are implemented.
+- Cancellation is restricted to active unfulfilled orders, requires explicit confirmation and an idempotency key, and asks Shopify to notify the customer.
+- Return eligibility checks fulfilled status, selected line items, fulfilled quantities and Shopify refundable quantities. Return requests persist in the tenant database and require staff approval.
+- Staff can approve/reject, create the Shopify return, and create a refund against the original successful Shopify sale transaction. Missing refund values or payment transaction fail closed.
+- Customer workspace UI includes Shopify connection, order lookup, tracking, cancellation, return creation and staff return/refund inbox.
+- Required setup is documented in `docs/agents-platform/PHASE_11_ECOMMERCE_ORDER_RETURN_SETUP.md`.
+
+Routes:
+- `GET|POST|DELETE /api/customer/ecommerce/store`
+- `POST /api/customer/ecommerce/products/search`
+- `POST /api/customer/ecommerce/orders/lookup`
+- `POST /api/customer/ecommerce/orders/:shopifyOrderGid/cancel`
+- `GET|POST /api/customer/ecommerce/returns`
+- `PATCH /api/customer/ecommerce/returns/:returnId`
+- `POST /api/customer/ecommerce/returns/:returnId/submit`
+- `POST /api/customer/ecommerce/returns/:returnId/refund`
+
+Required Shopify custom-app scopes: `read_products`, `read_orders`, `write_orders`, `read_returns`, `write_returns`. Set `PROVIDER_TOKEN_ENCRYPTION_KEY` as a Worker secret (32+ characters). `SHOPIFY_API_VERSION` defaults to `2025-10`.
+
+Implementation boundary: Shopify credentials, merchant installation/consent, D1 migration, live provider calls, deployment and production enablement remain owner/environment steps. No store is connected, no migration has been applied, and no tests/typechecks/builds were run. The overall public customer chat/model runtime is still a separate platform wiring task; return status notifications beyond Shopify's native cancellation/refund notifications are not yet integrated.
