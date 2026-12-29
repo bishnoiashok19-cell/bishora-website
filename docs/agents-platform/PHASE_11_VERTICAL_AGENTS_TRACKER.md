@@ -256,3 +256,13 @@ The six operational agents in this item are Clinic AI, Sales, Real Estate, Resta
 - Successful stages: website typecheck/build, agent-runtime typecheck/tests, Marketplace API typecheck/tests, and Clinic API typecheck/tests.
 - Follow-up commits after that passing run update documentation only; no production migration or deployment was performed.
 - The passing CI is not a substitute for D1 migration execution, provider credential setup, live provider verification or comprehensive local-business end-to-end tests.
+
+
+### Follow-up hardening — 2026-12-29
+- Corrected migration 0023 so public AI-chat booking requests may be stored without a signed-in customer user; staff actor identity remains recorded separately in the audit event.
+- Added route-level tests for tenant permission denial, staff restrictions on slot creation and booking approval, malformed date-range rejection, and unsupported booking states.
+- Public chat request bodies are now bounded to 12 KB and parsed as strict UTF-8 JSON.
+- Public chat message quota is reserved atomically in D1 before model execution, preventing concurrent requests from exceeding the 40-message session cap.
+- Local booking notifications now enqueue separately for business contacts and customer contacts when the customer contact is a valid email address or phone number. Customer confirmation/rejection/cancellation notifications are no longer routed only to the business contact.
+- Existing scheduled provider processing in `processRestaurantIntegrations` already drains the local-business notification outbox and Google/Outlook calendar-sync queue; the Marketplace scheduled handler invokes this worker every five minutes.
+- The new changes are committed on the feature branch only. Their CI run is still being checked; no migration has been applied and no live provider has been connected.
