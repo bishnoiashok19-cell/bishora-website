@@ -55,6 +55,23 @@ npm run dev
 Use synthetic data only.
 
 
+## Phase 11 — Local Business service booking workflow (source implementation)
+
+Tenant-authenticated workspace routes:
+- `GET|POST /api/customer/local-business/booking-slots` — list/create tenant-owned service availability slots.
+- `PATCH /api/customer/local-business/booking-slots/:id` — open, block or complete a slot (manager only).
+- `GET|POST /api/customer/local-business/bookings` — list booking requests and submit an idempotent request.
+- `PATCH /api/customer/local-business/bookings/:id` — manager-only confirm, reject or cancel.
+
+Public customer AI chat:
+- `POST /api/public/local-business/chat/sessions` — creates a short-lived opaque session only for an active tenant with an assigned, enabled Local Business Agent and staff handoff enabled.
+- `POST /api/public/local-business/chat/messages` — runs the server-side model and provides read-only service catalogue and future slot lookup tools, plus a booking-request tool. A booking tool call creates a pending request; it does not confirm the booking.
+- Website route: `/book/:tenantId`.
+
+Migration `0023_phase11_local_business_booking_workflow.sql` creates tenant-scoped booking slots, booking requests and encrypted public chat transcript storage. Customer name/contact and booking details are bounded; booking requests use tenant-scoped idempotency; staff confirmation is required; audit events are recorded. Public transcripts are encrypted at rest using the existing `PROVIDER_TOKEN_ENCRYPTION_KEY` Worker secret. Public chat also requires the existing `AI_PROVIDER`, `AI_MODEL`, and corresponding `OPENAI_API_KEY` or `GEMINI_API_KEY` secrets. The tenant must have published service catalog records and configured future booking slots.
+
+Implementation boundary: this is source code only. The public booking chat and workspace booking UI are not live until migration 0023 is applied in an approved environment, the Local Business Agent is assigned/activated/enabled, AI and encryption secrets are configured, and end-to-end checks pass. No external calendar, WhatsApp or email delivery is claimed by this slice. Public booking requests remain pending until staff approval. Do not apply migrations or deploy without owner approval.
+
 ## Customer Workspace (Phase 4)
 
 The customer workspace routes are mounted from `src/customer-workspace.ts` and require a Firebase Authentication ID token in the Bearer header. The Worker verifies the RS256 signature against Google's Secure Token JWK set and validates issuer, audience, expiry and verified email where onboarding/invitations require it.
