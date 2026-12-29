@@ -2,6 +2,7 @@ type EcommerceEnv = {
  DB:D1Database;
  PROVIDER_TOKEN_ENCRYPTION_KEY?:string;
  SHOPIFY_API_VERSION?:string;
+ RESEND_API_KEY?:string; EMAIL_FROM?:string; WHATSAPP_TEMPLATE_NAME?:string; WHATSAPP_TEMPLATE_LANGUAGE?:string; WHATSAPP_GRAPH_API_VERSION?:string;
 };
 type EcommercePrincipal={tenantId:string;userId:string;role:string};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff"}});
@@ -38,8 +39,41 @@ async function verifyShopifyScopes(shopDomain:string,adminToken:string){
  if(missing.length)throw new Error("SHOPIFY_SCOPES_MISSING:"+missing.join(","));
  return required;
 }
+async function queueNotifications(env:EcommerceEnv,tenantId:string,eventKey:string,eventType:string,emailCipher:string|null,phoneCipher:string|null,payload:Record<string,string>){
+ const serialised=JSON.stringify(payload).slice(0,3000);
+ if(emailCipher)await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_notification_outbox(id,tenant_id,event_key,event_type,channel,encrypted_recipient,payload_json) VALUES(?,?,?,?, 'email',?,?)").bind(makeId("enot"),tenantId,eventKey,eventType,emailCipher,serialised).run();
+ if(phoneCipher)await env.DB.prepare("INSERT OR IGNORE INTO customer_ecommerce_notification_outbox(id,tenant_id,event_key,event_type,channel,encrypted_recipient,payload_json) VALUES(?,?,?,?, 'whatsapp',?,?)").bind(makeId("enot"),tenantId,eventKey,eventType,phoneCipher,serialised).run();
+}
+async function deliverEcommerceNotification(env:EcommerceEnv,item:any){
+ const recipient=await decrypt(env,item.encryptedRecipient),payload=JSON.parse(item.payloadJson||"{}") as Record<string,string>;
+ if(item.channel==="email"){
+  if(!env.RESEND_API_KEY||!env.EMAIL_FROM)throw new Error("EMAIL_PROVIDER_NOT_CONFIGURED");
+  const subject=payload.subject||"BISHORA order update",message=payload.message||"Your order request has been updated.";
+  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"authorization":"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.EMAIL_FROM,to:[recipient],subject,text:message})});
+  if(!response.ok)throw new Error(response.status===429||response.status>=500?"EMAIL_PROVIDER_TEMPORARY_FAILURE":"EMAIL_PROVIDER_REJECTED");
+  return;
+ }
+ if(!env.WHATSAPP_TEMPLATE_NAME)throw new Error("WHATSAPP_TEMPLATE_NOT_CONFIGURED");
+ const connection=await env.DB.prepare("SELECT encrypted_access_token AS encryptedAccessToken,account_id AS phoneNumberId FROM customer_provider_connections WHERE tenant_id=? AND provider='whatsapp' AND status='connected'").bind(item.tenantId).first<any>();
+ if(!connection?.encryptedAccessToken||!connection.phoneNumberId)throw new Error("WHATSAPP_PROVIDER_NOT_CONNECTED");
+ const token=await decrypt(env,connection.encryptedAccessToken),version=env.WHATSAPP_GRAPH_API_VERSION||"v23.0";
+ const params=[payload.orderName||"",payload.status||payload.event||"",payload.reason||"",payload.message||"Your order request has been updated."].map(value=>({type:"text",text:String(value).slice(0,180)}));
+ const response=await fetch("https://graph.facebook.com/"+version+"/"+connection.phoneNumberId+"/messages",{method:"POST",headers:{"authorization":"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:recipient.replace(/[^0-9]/g,""),type:"template",template:{name:env.WHATSAPP_TEMPLATE_NAME,language:{code:env.WHATSAPP_TEMPLATE_LANGUAGE||"en"},components:[{type:"body",parameters:params}]}})});
+ if(!response.ok)throw new Error(response.status===429||response.status>=500?"WHATSAPP_PROVIDER_TEMPORARY_FAILURE":"WHATSAPP_PROVIDER_REJECTED");
+}
+export async function processEcommerceNotifications(env:EcommerceEnv,limit=20){
+ const rows=await env.DB.prepare("SELECT id,tenant_id AS tenantId,event_type AS eventType,channel,encrypted_recipient AS encryptedRecipient,payload_json AS payloadJson,attempts FROM customer_ecommerce_notification_outbox WHERE ((((status IN ('queued','failed') AND attempts<8) OR status='blocked') AND next_attempt_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes'))) ORDER BY created_at LIMIT ?").bind(Math.min(Math.max(limit,1),50)).all<any>();
+ let sent=0,blocked=0,failed=0;
+ for(const item of rows.results){
+  const claim=await env.DB.prepare("UPDATE customer_ecommerce_notification_outbox SET status='processing',attempts=CASE WHEN status='blocked' THEN attempts ELSE attempts+1 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (status IN ('queued','failed','blocked') OR (status='processing' AND updated_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')))").bind(item.id).run();
+  if(!claim.meta.changes)continue;
+  try{await deliverEcommerceNotification(env,item);await env.DB.prepare("UPDATE customer_ecommerce_notification_outbox SET status='sent',last_error_code=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(item.id).run();sent++}
+  catch(cause){const code=cause instanceof Error?cause.message:"NOTIFICATION_FAILED",isBlocked=["EMAIL_PROVIDER_NOT_CONFIGURED","WHATSAPP_TEMPLATE_NOT_CONFIGURED","WHATSAPP_PROVIDER_NOT_CONNECTED","PROVIDER_ENCRYPTION_NOT_CONFIGURED"].includes(code);const delay=Math.min(21600,30*Math.pow(2,Math.max(0,Number(item.attempts||0))));await env.DB.prepare("UPDATE customer_ecommerce_notification_outbox SET status=?,last_error_code=?,next_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(isBlocked?"blocked":"failed",code,"+"+delay+" seconds",item.id).run();if(isBlocked)blocked++;else failed++}
+ }
+ return {sent,blocked,failed};
+}
 function userErrors(value:any){const errors=Array.isArray(value?.userErrors)?value.userErrors:[];return errors.length?errors.map((x:any)=>String(x.message||"Provider rejected the action.")).slice(0,5):[]}
-const ORDER_QUERY=`query BishoraOrderLookup($query:String!){orders(first:10,query:$query,sortKey:PROCESSED_AT,reverse:true){nodes{id name email shippingAddress{zip} createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus currentTotalPriceSet{shopMoney{amount currencyCode}} transactions(first:10){id gateway kind status} fulfillments{status createdAt estimatedDeliveryAt trackingInfo{company number url}} lineItems(first:50){nodes{id title sku quantity currentQuantity refundableQuantity originalUnitPriceSet{shopMoney{amount currencyCode}} discountedUnitPriceAfterAllDiscountsSet{shopMoney{amount currencyCode}} fulfillmentLineItems(first:20){nodes{id quantity lineItem{id}}}}}}}}`;
+const ORDER_QUERY=`query BishoraOrderLookup($query:String!){orders(first:10,query:$query,sortKey:PROCESSED_AT,reverse:true){nodes{id name email phone customer{phone} shippingAddress{zip} createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus currentTotalPriceSet{shopMoney{amount currencyCode}} transactions(first:10){id gateway kind status} fulfillments{status createdAt estimatedDeliveryAt trackingInfo{company number url}} lineItems(first:50){nodes{id title sku quantity currentQuantity refundableQuantity originalUnitPriceSet{shopMoney{amount currencyCode}} discountedUnitPriceAfterAllDiscountsSet{shopMoney{amount currencyCode}} fulfillmentLineItems(first:20){nodes{id quantity lineItem{id}}}}}}}}`;
 function orderView(order:any){return {id:order.id,name:order.name,createdAt:order.createdAt,cancelled:!!order.cancelledAt,financialStatus:order.displayFinancialStatus,fulfillmentStatus:order.displayFulfillmentStatus,total:order.currentTotalPriceSet?.shopMoney||null,estimatedDeliveryAt:(order.fulfillments||[]).map((f:any)=>f.estimatedDeliveryAt).find(Boolean)||null,tracking:(order.fulfillments||[]).flatMap((f:any)=>(f.trackingInfo||[]).map((t:any)=>({company:t.company||null,number:t.number||null,url:t.url||null,status:f.status||null}))),items:(order.lineItems?.nodes||[]).map((x:any)=>({id:x.id,title:x.title,sku:x.sku,quantity:x.quantity,currentQuantity:x.currentQuantity,refundableQuantity:x.refundableQuantity,unitPrice:x.discountedUnitPriceAfterAllDiscountsSet?.shopMoney||null,returnableFulfillmentItems:(x.fulfillmentLineItems?.nodes||[]).filter((f:any)=>Number(f.quantity)>0).map((f:any)=>({id:f.id,quantity:f.quantity}))}))}}
 async function verifiedOrder(env:EcommerceEnv,store:Store,orderName:string,email:string,postalCode:string){
  const searchName=orderName.replace(/[^a-zA-Z0-9#_-]/g,"").slice(0,40),normalized=email.trim().toLowerCase(),zip=postalCode.trim().toUpperCase().replace(/\s+/g,"");
@@ -126,8 +160,8 @@ export async function handleEcommerceRoutes(req:Request,env:EcommerceEnv,p:Ecomm
    const hash=await sha(email),masked=maskEmail(email),existing=await env.DB.prepare("SELECT id,order_gid AS orderGid,line_items_json AS lineItems,reason,status FROM customer_ecommerce_return_requests WHERE tenant_id=? AND idempotency_key=?").bind(p.tenantId,keyValue).first<any>();
    if(existing){if(existing.orderGid!==order.id||existing.reason!==reason||existing.lineItems!==JSON.stringify(eligible))return error("IDEMPOTENCY_CONFLICT","This idempotency key was used for a different return request.",409);return json({created:false,returnId:existing.id,status:existing.status},200)}
    const returnId=makeId("eret");
-   await env.DB.prepare("INSERT INTO customer_ecommerce_return_requests(id,tenant_id,order_gid,order_name,customer_email_hash,customer_email_masked,line_items_json,reason,customer_note,idempotency_key,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(returnId,p.tenantId,order.id,order.name,hash,masked,JSON.stringify(eligible),reason,note,keyValue,p.userId).run();
-   await audit(env.DB,p,"ecommerce.return.requested","ecommerce_return",returnId);return json({created:true,returnId,status:"requested",staffApprovalRequired:true,externalActionTaken:false},201);
+   await env.DB.prepare("INSERT INTO customer_ecommerce_return_requests(id,tenant_id,order_gid,order_name,customer_email_hash,customer_email_masked,encrypted_customer_email,encrypted_customer_phone,line_items_json,reason,customer_note,idempotency_key,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(returnId,p.tenantId,order.id,order.name,hash,masked,await encrypt(env,email),order.phone||order.customer?.phone?await encrypt(env,String(order.phone||order.customer.phone)):null,JSON.stringify(eligible),reason,note,keyValue,p.userId).run();
+   await audit(env.DB,p,"ecommerce.return.requested","ecommerce_return",returnId);await queueNotifications(env,p.tenantId,returnId,"ecommerce.return.requested",await encrypt(env,email),order.phone||order.customer?.phone?await encrypt(env,String(order.phone||order.customer.phone)):null,{orderName:order.name,status:"requested",reason,message:"We received your return request. Our staff will review it.",subject:"Return request received — "+order.name});return json({created:true,returnId,status:"requested",staffApprovalRequired:true,externalActionTaken:false},201);
   }catch(cause){if(knownFailure(cause)==="ORDER_NOT_FOUND_OR_VERIFICATION_FAILED")return error("ORDER_NOT_FOUND","No matching order was found for those verification details.",404);return providerError(cause)}
  }
  const review=path.match(/^\/api\/customer\/ecommerce\/returns\/([A-Za-z0-9_-]+)$/);
