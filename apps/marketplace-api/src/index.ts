@@ -4,6 +4,7 @@ import { handleBilling, handleInternalBillingUsage, processBillingLifecycle } fr
 import { handleRestaurantOAuthCallback, processRestaurantIntegrations } from "./restaurant-integrations.js";
 import { handleShopifyWebhook, processEcommerceNotifications } from "./ecommerce-integrations.js";
 import { handleWooCommerceWebhook } from "./woocommerce-integrations.js";
+import { processEcommerceWebhookEvents } from "./ecommerce-webhook-worker.js";
 interface Env {
   DB: D1Database;
   APP_ENV: string;
@@ -305,6 +306,7 @@ export default {
     await processBillingLifecycle(env);
     // Deliver tenant-scoped restaurant notifications and calendar sync jobs through provider adapters.
     await processRestaurantIntegrations(env, 20);
+    await processEcommerceWebhookEvents(env, 25);
     await processEcommerceNotifications(env, 20);
     await env.DB.prepare("DELETE FROM customer_provider_oauth_states WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') OR consumed_at IS NOT NULL").run();
     // Keep operational telemetry bounded; do not retain free-form request or customer content.
