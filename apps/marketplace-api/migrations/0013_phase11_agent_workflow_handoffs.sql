@@ -5,6 +5,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_vertical_requests_tenant_idempote
   ON customer_vertical_requests(tenant_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_vertical_requests_tenant_id
+  ON customer_vertical_requests(tenant_id, id);
+
 CREATE TABLE IF NOT EXISTS customer_agent_handoffs (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL REFERENCES customer_tenants(id) ON DELETE CASCADE,
