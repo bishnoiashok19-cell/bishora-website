@@ -88,8 +88,9 @@ export async function handleRestaurantReservationRoutes(req:Request,db:Restauran
   const changed=await db.prepare("UPDATE customer_restaurant_reservations SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status IN ('requested','confirmed') AND EXISTS(SELECT 1 FROM customer_restaurant_reservation_slots s WHERE s.tenant_id=customer_restaurant_reservations.tenant_id AND s.id=customer_restaurant_reservations.slot_id AND s.status='open')").bind(status,p.tenantId,reservationMatch[1]).run();
   if(!changed.meta.changes)return err("RESERVATION_NOT_FOUND_OR_CLOSED","Reservation was not found, its slot is unavailable, or it is already closed.",404);
   await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"restaurant.reservation.status_updated","restaurant_reservation",reservationMatch[1]).run();
-  if(status==="confirmed"||status==="cancelled"){
-   await db.prepare("INSERT OR IGNORE INTO customer_calendar_sync_jobs(id,tenant_id,reservation_id,event_key,event_type) VALUES(?,?,?,?,?)").bind(makeId(),p.tenantId,reservationMatch[1],reservationMatch[1]+":"+status,status).run();
+  if(status==="confirmed"||status==="cancelled"||status==="rejected"){
+   const calendarEventType=status==="confirmed"?"confirmed":"cancelled";
+   await db.prepare("INSERT OR IGNORE INTO customer_calendar_sync_jobs(id,tenant_id,reservation_id,event_key,event_type) VALUES(?,?,?,?,?)").bind(makeId(),p.tenantId,reservationMatch[1],reservationMatch[1]+":"+calendarEventType,calendarEventType).run();
   }
   await enqueueRestaurantNotifications(db,p.tenantId,reservationMatch[1],"restaurant.reservation."+status as "restaurant.reservation.confirmed"|"restaurant.reservation.rejected"|"restaurant.reservation.cancelled");
   return out({updated:true,status,bookingConfirmed:status==="confirmed",externalNotificationSent:false});
