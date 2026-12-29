@@ -14,6 +14,7 @@ The E-commerce workflow is a tenant-scoped Shopify Admin API adapter. It is not 
 - Staff can approve/reject, submit an approved return to Shopify, and issue a refund against the original successful Shopify sale transaction.
 - Refunds use discounted unit prices for the selected returned items and the original payment gateway transaction. If Shopify cannot provide a safe amount or original sale transaction, the operation fails closed.
 - Request, review, cancellation and refund actions are audited. Store records and return inbox reads are tenant-scoped.
+- Return request, approval/rejection, submission, refund and cancellation milestones are queued to a durable email/WhatsApp outbox. Customer contact values are AES-GCM encrypted at rest. The scheduled worker delivers email through Resend and WhatsApp through the connected Meta Cloud API using the approved template.
 - Dashboard includes store connection, verified order lookup, tracking, cancellation, return request and staff approval/refund controls.
 
 ## API routes
@@ -58,8 +59,9 @@ Use a randomly generated secret of at least 32 characters. Do not commit it, add
 - No Shopify store is connected yet; no merchant token was supplied.
 - No live product, order, cancellation, return or refund request has been made.
 - Shopify store policy and Shopify's own eligibility validation remain authoritative. This workflow intentionally requires staff approval before creating a return.
+- Email delivery requires the existing `RESEND_API_KEY` and `EMAIL_FROM` Worker secrets/vars. WhatsApp delivery requires the tenant WhatsApp connection, `WHATSAPP_TEMPLATE_NAME`, language and an approved four-parameter body template. The worker retries transient failures and leaves missing configuration blocked.
 - The dashboard uses workspace authentication for its operator workflows. A public unauthenticated end-customer chat endpoint and customer OTP delivery are not part of this change; the overall model runtime / customer chat wiring remains a separate platform task.
-- Shopify's built-in notification is requested for order cancellation and refund. A separate BISHORA email/WhatsApp notification template for every return status is not yet implemented.
+- Shopify built-in notifications are requested for cancellation/refund, and BISHORA email/WhatsApp notifications are queued for each return lifecycle milestone.
 - Delivery ETA is only shown when Shopify supplies an estimated delivery date. No carrier-specific prediction is fabricated.
 - This implementation has not been tested, typechecked, built, migrated or deployed. Perform the consolidated test pass with synthetic Shopify fixtures and a development store before enabling real merchants.
 - Never use production customer data for first verification. Do not run the migration or deploy without the owner's explicit approval.
