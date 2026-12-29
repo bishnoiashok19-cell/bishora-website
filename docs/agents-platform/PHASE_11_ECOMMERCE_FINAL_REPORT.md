@@ -78,3 +78,43 @@ Merchant-provided configuration:
 ## Release decision
 
 **Do not mark item 5 fully operational yet.** The source now contains a Shopify workflow, a partial WooCommerce adapter and signed Shopify webhook intake. Public customer AI chat/runtime integration, WooCommerce return/refund parity, webhook event processing, other platform adapters, owner credentials, migrations and consolidated verification remain before the full E-commerce Agent can be enabled safely.
+
+
+---
+
+## Superseding addendum — 29 December 2026
+
+The following additional source implementation has since been committed to the same feature branch:
+
+### WooCommerce return / refund
+- Added migration `0021_phase11_woocommerce_returns.sql`.
+- Added verified customer return intake requiring order ID, billing email and billing postcode.
+- Validates requested line items and quantities against the live WooCommerce order before persisting a tenant-scoped return request.
+- Added staff-visible return list with status filtering.
+- Added manager approval/rejection with audit events.
+- Added manager-only WooCommerce refund mutation after approval, with an idempotency ledger and stored provider refund ID.
+- Refunds are not to be exercised against a real store until the consolidated tests and merchant verification pass.
+
+### WooCommerce signed webhooks
+- Added encrypted per-store webhook signing secret to migration 0021 and the connection API.
+- Added `POST /api/webhooks/woocommerce` with bounded raw-body intake, HMAC-SHA256 verification, tenant mapping and duplicate-safe event persistence.
+- Supported topics: `order.created`, `order.updated`, `order.deleted`.
+- Webhook event processing into order read models and customer notifications remains pending; intake and persistence are implemented.
+
+### Updated release status
+| Area | Status |
+|---|---|
+| Shopify core product/order/cancel/return/refund source | Implemented; real credentials and live verification pending |
+| Shopify signed webhook intake | Implemented; event processing pending |
+| WooCommerce connect/product/order/cancel | Implemented; real credentials and live verification pending |
+| WooCommerce return request/manager review/refund source | Implemented; migration and real-provider verification pending |
+| WooCommerce signed webhook intake | Implemented; event processing pending |
+| Magento / BigCommerce / custom platform adapters | Pending |
+| Public E-commerce AI chat UI and public session API | Pending |
+| E-commerce host wiring to model runtime, tenant policy, pricing and safe tool registry | Pending |
+| AI chat tools for verified order status, cancellation, return and staff handoff | Pending |
+| Live Resend and WhatsApp configuration / delivery | Owner credentials and approval pending |
+| Migrations 0019–0021 | Not applied |
+| Consolidated six-agent tests, typecheck and build | Pending by owner instruction |
+
+No production migration, deployment, live refund, or production provider action was performed. The feature branch remains separate; do not merge into `main` before consolidated verification and owner review.
