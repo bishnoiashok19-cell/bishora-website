@@ -199,7 +199,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
  }
 
 
- const agentLookupMatch=path.match(/^\\/api\\/customer\\/agent-workflows\\/([a-z0-9-]+)\\/lookup$/);
+ const agentLookupMatch=path.match(/^\/api\/customer\/agent-workflows\/([a-z0-9-]+)\/lookup$/);
  if(agentLookupMatch&&method==="POST"){
   if(!allowed("agents:read"))return err("FORBIDDEN","Agent lookup access denied.",403);
   const agentSlug=agentLookupMatch[1];
@@ -254,7 +254,7 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   ]);
   return out({created:true,recordId,providerConnected:false,liveAvailabilityVerified:false},201);
  }
- const catalogRecordMatch=path.match(/^\\/api\\/customer\\/vertical-catalog\\/([A-Za-z0-9_-]{1,100})$/);
+ const catalogRecordMatch=path.match(/^\/api\/customer\/vertical-catalog\/([A-Za-z0-9_-]{1,100})$/);
  if(catalogRecordMatch&&method==="PATCH"){
   if(!allowed("agents:configure"))return err("FORBIDDEN","Catalog configuration denied.",403);
   const body=await req.json().catch(()=>null) as Record<string,unknown>|null;
