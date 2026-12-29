@@ -70,3 +70,60 @@ Status as of 2026-12-29. Source implementation only; verification is intentional
 ## Completion gate
 
 The E-commerce source implementation is in place. Mark the workflow operational only after the consolidated six-agent test pass, a development-store end-to-end run, provider notification verification, migration review and the overall model-runtime/customer-chat wiring.
+
+
+---
+
+## Superseding implementation audit — 2026-12-29
+
+This section supersedes any broader completion wording above. It distinguishes source code from verified operational integrations.
+
+### Additional source work added after the initial Shopify workflow
+
+- Added migration `0020_phase11_ecommerce_provider_extensions.sql` for WooCommerce encrypted credentials, a webhook event inbox and idempotent WooCommerce cancellation records.
+- Added `src/woocommerce-integrations.ts` with manager-only WooCommerce connection/disconnection, HTTPS URL validation, encrypted REST credentials, live product search, order lookup verified against billing email + postcode, and guarded/idempotent cancellation.
+- Mounted the WooCommerce routes in the authenticated customer workspace.
+- Added WooCommerce connection and order verification/cancellation controls to the customer dashboard.
+- Added Shopify webhook ingestion at `POST /api/webhooks/shopify`. It verifies HMAC-SHA256 over the raw body, maps the Shopify shop domain to a connected tenant and stores duplicate-safe webhook events.
+- Added `PHASE_11_ECOMMERCE_PROVIDER_EXTENSIONS.md` documenting provider setup and boundaries.
+
+### Corrected final source-status matrix
+
+| Area | Source status | Operational status |
+|---|---|---|
+| Shopify product catalog/search | Implemented | Needs credentials + verification |
+| Shopify order lookup/status/tracking | Implemented | Needs credentials + verification |
+| Shopify cancellation | Implemented | Needs credentials + verification |
+| Shopify return request/approval/submission | Implemented | Needs credentials + verification |
+| Shopify refund mutation | Implemented | Needs credentials + verification |
+| Shopify email/WhatsApp outbox | Implemented | Needs secrets, template approval + delivery verification |
+| Shopify signed webhook intake | Implemented | Needs signing secret, migration + tests |
+| Shopify webhook event processing / order read-model updates | Pending | Not operational |
+| WooCommerce encrypted connection | Implemented | Needs merchant REST keys + migration |
+| WooCommerce product search | Implemented | Needs merchant REST keys + verification |
+| WooCommerce verified order lookup | Implemented | Needs merchant REST keys + verification |
+| WooCommerce guarded cancellation | Implemented | Needs merchant REST keys + verification |
+| WooCommerce return approval / refund API | Pending | Not implemented |
+| WooCommerce webhook intake / processing | Pending | Not implemented |
+| Other commerce platforms (Magento, BigCommerce, custom) | Pending | Not implemented |
+| Public customer chat UI + public session API | Pending | Not implemented for E-commerce |
+| E-commerce chat-to-model runtime composition | Pending | Runtime library exists, host composition is not wired |
+| Agent tool registry for safe order/product/return actions | Pending | Not wired to public model runtime |
+| End-to-end staff handoff from public chat | Pending | Authenticated workflow foundation exists; public chat handoff is not wired |
+| Automated tests, typecheck, build and migration verification | Pending by owner instruction | Not run |
+
+### External prerequisites
+
+- Owner-managed Shopify app credentials and approved API scopes.
+- WooCommerce store URL and dedicated Read/Write REST API keys.
+- Worker secret `PROVIDER_TOKEN_ENCRYPTION_KEY`.
+- Worker secret `SHOPIFY_WEBHOOK_SECRET`.
+- Resend API key and verified sender.
+- Connected Meta WhatsApp Cloud API number, token and approved template.
+- Approved model provider secret, model catalogue, tenant policy, pricing and budget configuration.
+- Approved customer-facing chat origin, privacy notice, consent/retention and abuse controls.
+- Local/staging database migration and consolidated tests before production rollout.
+
+### No-go items
+
+Do not mark E-commerce Agent as fully operational or enable public write actions until public chat/model runtime, tool authorization, WooCommerce return/refund parity, webhook event processing, provider credentials, migrations and consolidated tests are complete.
