@@ -115,3 +115,91 @@ describe("Local Business booking route permissions", () => {
     expect(response?.status).toBe(400);
   });
 });
+
+
+describe("Local Business staff reschedule workflow", () => {
+  function rescheduleDb(currentStatus: "requested" | "confirmed") {
+    const batches: Array<Array<{ sql: string; values: unknown[] }>> = [];
+    const db = {
+      prepare(sql: string) {
+        let values: unknown[] = [];
+        const statement: any = {
+          sql,
+          bind(...args: unknown[]) { values = args; return statement; },
+          values: () => values,
+          async first() {
+            if (sql.includes("SELECT id,slot_id AS slotId,status FROM customer_local_service_bookings")) {
+              return { id: "booking-a", slotId: "slot-a", status: currentStatus };
+            }
+            if (sql.includes("SELECT id,capacity,status,starts_at AS startsAt FROM customer_local_service_booking_slots")) {
+              return { id: "slot-b", capacity: 2, status: "open", startsAt: "2099-01-02T10:00:00.000Z" };
+            }
+            if (sql.includes("SELECT contact_email AS email,contact_phone AS phone FROM customer_tenants")) {
+              return { email: "staff@example.test", phone: null };
+            }
+            if (sql.includes("SELECT contact FROM customer_local_service_bookings")) {
+              return { contact: "customer@example.test" };
+            }
+            return null;
+          },
+          async run() { return { meta: { changes: 1 } }; },
+          async all() { return { results: [] }; },
+        };
+        return statement;
+      },
+      async batch(statements: any[]) {
+        batches.push(statements.map((statement) => ({ sql: statement.sql, values: statement.values() })));
+        return [];
+      },
+    } as unknown as D1Database;
+    return { db, batches };
+  }
+
+  it("moves a confirmed booking and queues both calendar sync and reschedule notifications", async () => {
+    const { db, batches } = rescheduleDb("confirmed");
+    const response = await handleLocalBusinessBookingRoutes(
+      new Request("https://example.test/api/customer/local-business/bookings/booking-a", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ slotId: "slot-b" }),
+      }),
+      db,
+      { tenantId: "tenant-a", userId: "owner-a", role: "business_owner" },
+      true,
+      true,
+    );
+
+    expect(response?.status).toBe(200);
+    await expect(response?.json()).resolves.toMatchObject({
+      updated: true,
+      rescheduled: true,
+      bookingId: "booking-a",
+      slotId: "slot-b",
+      status: "confirmed",
+    });
+    const writes = batches.flat();
+    expect(writes.some((write) => write.sql.includes("customer_local_business_calendar_sync_jobs"))).toBe(true);
+    expect(writes.some((write) => write.sql.includes("customer_local_business_notification_outbox"))).toBe(true);
+    expect(writes.some((write) => write.values.includes("local_business.booking.rescheduled"))).toBe(true);
+  });
+
+  it("does not create an external calendar sync job for a still-pending request", async () => {
+    const { db, batches } = rescheduleDb("requested");
+    const response = await handleLocalBusinessBookingRoutes(
+      new Request("https://example.test/api/customer/local-business/bookings/booking-a", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ slotId: "slot-b" }),
+      }),
+      db,
+      { tenantId: "tenant-a", userId: "owner-a", role: "business_owner" },
+      true,
+      true,
+    );
+
+    expect(response?.status).toBe(200);
+    const writes = batches.flat();
+    expect(writes.some((write) => write.sql.includes("customer_local_business_calendar_sync_jobs"))).toBe(false);
+    expect(writes.some((write) => write.sql.includes("customer_local_business_notification_outbox"))).toBe(true);
+  });
+});
