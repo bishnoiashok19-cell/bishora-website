@@ -240,7 +240,7 @@ describe("Local Business staff assignment workflow", () => {
     expect(response?.status).toBe(400);
   });
 
-  function assignmentDb(options: { staffExists?: boolean; overlap?: boolean } = {}) {
+  function assignmentDb(options: { staffExists?: boolean; overlap?: boolean; assignedStaffId?: string | null } = {}) {
     const writes: Array<{ sql: string; values: unknown[] }> = [];
     const db = {
       prepare(sql: string) {
@@ -250,7 +250,7 @@ describe("Local Business staff assignment workflow", () => {
           bind(...args: unknown[]) { values = args; return statement; },
           async first() {
             if (sql.includes("SELECT id,starts_at AS startsAt,ends_at AS endsAt,status,assigned_staff_id")) {
-              return { id: "slot-a", startsAt: "2099-01-02T10:00:00.000Z", endsAt: "2099-01-02T11:00:00.000Z", status: "open", assignedStaffId: null };
+              return { id: "slot-a", startsAt: "2099-01-02T10:00:00.000Z", endsAt: "2099-01-02T11:00:00.000Z", status: "open", assignedStaffId: options.assignedStaffId ?? null };
             }
             if (sql.includes("SELECT id FROM customer_memberships")) return options.staffExists === false ? null : { id: "staff-a" };
             if (sql.includes("SELECT id FROM customer_local_service_booking_slots")) return options.overlap ? { id: "slot-other" } : null;
@@ -302,7 +302,7 @@ describe("Local Business staff assignment workflow", () => {
   });
 
   it("allows managers to unassign a slot", async () => {
-    const { db, writes } = assignmentDb();
+    const { db, writes } = assignmentDb({ assignedStaffId: "staff-a" });
     const response = await handleLocalBusinessBookingRoutes(
       request("/api/customer/local-business/booking-slots/slot-a/assignment", "PATCH", { staffId: null }),
       db,
