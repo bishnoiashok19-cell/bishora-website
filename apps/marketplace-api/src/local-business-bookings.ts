@@ -68,7 +68,7 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
    ORDER BY u.display_name,u.email LIMIT 200`).bind(now,now,now,p.tenantId).all();
   return out({staff:rows.results});
  }
- const assignmentMatch=path.match(/^\\/api\\/customer\\/local-business\\/booking-slots\\/([A-Za-z0-9_-]{1,100})\\/assignment$/);
+ const assignmentMatch=path.match(/^\/api\/customer\/local-business\/booking-slots\/([A-Za-z0-9_-]{1,100})\/assignment$/);
  if(assignmentMatch&&method==="PATCH"){
   if(!canConfigure||!manager(p.role))return err("FORBIDDEN","Only workspace managers can assign booking slots to staff.",403);
   const b=await req.json().catch(()=>null) as Record<string,unknown>|null;
