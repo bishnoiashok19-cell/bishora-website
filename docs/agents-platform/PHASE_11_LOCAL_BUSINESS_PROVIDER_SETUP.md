@@ -54,7 +54,7 @@ Connect Google Calendar or Microsoft Calendar from the authenticated workspace I
 
 The existing OAuth flow requests Google Calendar event write access and Microsoft Graph `Calendars.ReadWrite` plus `offline_access` and `User.Read`. Register the exact callback URI `/api/integrations/oauth/callback` for each provider.
 
-When a local service booking is confirmed, a calendar event sync job is queued. Cancellation queues deletion of the mapped event. Jobs use bounded retries and tenant-scoped event mappings. If no calendar is connected, the job remains blocked; no external calendar booking is claimed.
+When a local service booking is confirmed, a calendar event sync job is queued. A staff-approved reschedule updates the existing mapped event for confirmed bookings; cancellation queues deletion of the mapped event. Jobs use bounded retries and tenant-scoped event mappings. If no calendar is connected, the job remains blocked; no external calendar booking is claimed.
 
 ## 6. Verification and activation checklist
 
