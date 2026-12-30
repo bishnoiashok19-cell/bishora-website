@@ -313,7 +313,47 @@ export async function handleCustomerWorkspace(req:Request,env:CustomerEnv):Promi
   return out({updated:true,status:body.status});
  }
 
- const verticalRequests="/api/customer/vertical-requests";
+ 
+ const handoffCollection="/api/customer/agent-handoffs";
+ if(path===handoffCollection&&method==="GET"){
+  if(!allowed("agents:read"))return err("FORBIDDEN","Staff handoff access denied.",403);
+  const rows=await env.DB.prepare("SELECT h.id,h.request_id AS requestId,h.agent_id AS agentId,h.reason,h.status,h.decision,h.assigned_staff_id AS assignedStaffId,h.created_at AS createdAt,r.vertical,r.request_type AS requestType,r.payload_json AS payload,m.user_id AS assignedUserId,u.display_name AS assignedStaffName,u.email AS assignedStaffEmail FROM customer_agent_handoffs h JOIN customer_vertical_requests r ON r.tenant_id=h.tenant_id AND r.id=h.request_id LEFT JOIN customer_memberships m ON m.tenant_id=h.tenant_id AND m.id=h.assigned_staff_id LEFT JOIN customer_users u ON u.id=m.user_id WHERE h.tenant_id=? AND (? IN ('business_owner','workspace_admin','manager') OR h.assigned_staff_id=?) ORDER BY h.created_at DESC LIMIT 100").bind(p.tenantId,p.role,p.membershipId).all();
+  const events=await env.DB.prepare("SELECT e.id,e.handoff_id AS handoffId,e.action,e.details,e.created_at AS createdAt,u.display_name AS actorName,u.email AS actorEmail FROM customer_agent_handoff_events e LEFT JOIN customer_users u ON u.id=e.actor_user_id WHERE e.tenant_id=? ORDER BY e.created_at ASC LIMIT 500").bind(p.tenantId).all();
+  return out({handoffs:rows.results.map((row:any)=>({...row,payload:(()=>{try{return JSON.parse(row.payload)}catch{return {}}})(),events:events.results.filter((event:any)=>event.handoffId===row.id)}))});
+ }
+ const handoffMatch=path.match(new RegExp("^/api/customer/agent-handoffs/([A-Za-z0-9_-]{1,100})$"));
+ if(handoffMatch&&method==="PATCH"){
+  const body=await req.json().catch(()=>null) as Record<string,unknown>|null,action=str(body?.action,20);
+  if(!body||Object.keys(body).some(key=>!["action","assignedStaffId"].includes(key))||!["assign","accept","reject"].includes(action))return err("VALIDATION_ERROR","Provide assign, accept or reject handoff action.",400);
+  const handoff=await env.DB.prepare("SELECT id,request_id AS requestId,status,decision,assigned_staff_id AS assignedStaffId FROM customer_agent_handoffs WHERE tenant_id=? AND id=?").bind(p.tenantId,handoffMatch[1]).first<{id:string;requestId:string;status:string;decision:string;assignedStaffId:string|null}>();
+  if(!handoff)return err("HANDOFF_NOT_FOUND","Staff handoff was not found in this workspace.",404);
+  const manager=["business_owner","workspace_admin","manager"].includes(p.role);
+  if(action==="assign"){
+   if(!manager)return err("FORBIDDEN","Only workspace managers can assign staff handoffs.",403);
+   if(handoff.status!=="open"||handoff.decision!=="pending")return err("HANDOFF_CLOSED","Only open handoffs can be assigned.",409);
+   const staffId=body.assignedStaffId===null||body.assignedStaffId===""?null:str(body.assignedStaffId,100);
+   if(body.assignedStaffId!==null&&body.assignedStaffId!==""&&!staffId)return err("VALIDATION_ERROR","A valid staff membership ID is required.",400);
+   if(staffId){const member=await env.DB.prepare("SELECT id FROM customer_memberships WHERE tenant_id=? AND id=? AND status='active' AND role IN ('staff','manager')").bind(p.tenantId,staffId).first();if(!member)return err("STAFF_NOT_FOUND","Choose an active staff or manager in this workspace.",404);}
+   await env.DB.prepare("UPDATE customer_agent_handoffs SET assigned_staff_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='open' AND decision='pending'").bind(staffId,p.tenantId,handoff.id).run();
+   await env.DB.prepare("INSERT INTO customer_agent_handoff_events(id,tenant_id,handoff_id,actor_user_id,action,details) VALUES(?,?,?,?,?,?)").bind(id("hfe"),p.tenantId,handoff.id,p.userId,staffId?"assigned":"unassigned",staffId||"").run();
+   await audit(env,p,staffId?"agent.handoff.assigned":"agent.handoff.unassigned","agent_handoff",handoff.id);
+   return out({updated:true,handoffId:handoff.id,assignedStaffId:staffId});
+  }
+  if(!manager&&(p.role!=="staff"||handoff.assignedStaffId!==p.membershipId))return err("FORBIDDEN","Only the assigned staff member or a workspace manager can accept or reject this handoff.",403);
+  if(handoff.status!=="open"||handoff.decision!=="pending")return err("HANDOFF_ALREADY_DECIDED","This handoff is already closed or decided.",409);
+  if(action==="accept"){
+   await env.DB.prepare("UPDATE customer_agent_handoffs SET status='accepted',decision='accepted',accepted_by=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='open' AND decision='pending'").bind(p.userId,p.tenantId,handoff.id).run();
+   await env.DB.prepare("UPDATE customer_vertical_requests SET status='in_review',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='received'").bind(p.tenantId,handoff.requestId).run();
+  }else{
+   await env.DB.prepare("UPDATE customer_agent_handoffs SET status='cancelled',decision='rejected',accepted_by=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='open' AND decision='pending'").bind(p.tenantId,handoff.id).run();
+   await env.DB.prepare("UPDATE customer_vertical_requests SET status='rejected',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status IN ('received','in_review')").bind(p.tenantId,handoff.requestId).run();
+  }
+  await env.DB.prepare("INSERT INTO customer_agent_handoff_events(id,tenant_id,handoff_id,actor_user_id,action,details) VALUES(?,?,?,?,?,?)").bind(id("hfe"),p.tenantId,handoff.id,p.userId,action==="accept"?"accepted":"rejected","").run();
+  await audit(env,p,"agent.handoff."+action,"agent_handoff",handoff.id);
+  return out({updated:true,handoffId:handoff.id,decision:action==="accept"?"accepted":"rejected",status:action==="accept"?"accepted":"cancelled"});
+ }
+
+const verticalRequests="/api/customer/vertical-requests";
  if(path===verticalRequests&&method==="GET"){
   if(!allowed("agents:read"))return err("FORBIDDEN","Vertical request access denied.",403);
   const rows=await env.DB.prepare("SELECT r.id,r.vertical,r.request_type AS requestType,r.payload_json AS payload,r.status,r.created_at AS createdAt,h.status AS handoffStatus,h.agent_id AS agentId,h.conversation_id AS conversationId FROM customer_vertical_requests r LEFT JOIN customer_agent_handoffs h ON h.tenant_id=r.tenant_id AND h.request_id=r.id WHERE r.tenant_id=? ORDER BY r.created_at DESC LIMIT 100").bind(p.tenantId).all();
