@@ -8,7 +8,7 @@ This runbook is for the Phase 11 item 6 Local Business Booking workflow. Source 
 - The Local Business Agent must be activated, tenant-enabled and configured with human handoff enabled.
 - Add active `service` records to the tenant's `local_services` vertical catalog.
 - Create future service booking slots in the workspace Booking Planner.
-- Apply Marketplace D1 migrations `0023_phase11_local_business_booking_workflow.sql` and `0024_phase11_local_business_notifications_calendar.sql` after the full migration review and staging backup.
+- Apply Marketplace D1 migrations `0023_phase11_local_business_booking_workflow.sql`, `0024_phase11_local_business_notifications_calendar.sql` and `0025_phase11_local_business_reschedule_notifications.sql` after the full migration review and staging backup.
 
 ## 2. AI chat secrets
 
