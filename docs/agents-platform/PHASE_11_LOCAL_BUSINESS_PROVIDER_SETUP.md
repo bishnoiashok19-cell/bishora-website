@@ -31,7 +31,7 @@ Configure:
 - `RESEND_API_KEY`
 - `EMAIL_FROM`
 
-The notification worker sends booking request, confirmation, rejection and cancellation updates to the business contact email stored on the tenant profile. Delivery is queued with bounded retries; missing credentials leave events blocked rather than falsely reporting delivery.
+The notification worker sends booking request, confirmation, rejection, cancellation and staff-approved reschedule updates to the business contact email stored on the tenant profile. Delivery is queued with bounded retries; missing credentials leave events blocked rather than falsely reporting delivery.
 
 ## 4. WhatsApp notifications
 
