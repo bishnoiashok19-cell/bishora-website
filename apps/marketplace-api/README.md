@@ -60,6 +60,8 @@ Use synthetic data only.
 Tenant-authenticated workspace routes:
 - `GET|POST /api/customer/local-business/booking-slots` — list/create tenant-owned service availability slots.
 - `PATCH /api/customer/local-business/booking-slots/:id` — open, block or complete a slot (manager only).
+- `GET /api/customer/local-business/staff` — list active staff/managers with upcoming slot and current workload counts (manager only).
+- `PATCH /api/customer/local-business/booking-slots/:id/assignment` — assign an open slot to an active staff/manager, or pass `{ "staffId": null }` to unassign it. Overlapping assignments are rejected and changes are audited (manager only).
 - `GET|POST /api/customer/local-business/bookings` — list booking requests and submit an idempotent request.
 - `PATCH /api/customer/local-business/bookings/:id` — manager-only confirm, reject or cancel; pass `{ "slotId": "<replacement-slot-id>" }` to approve a reschedule. Reschedules are audited, queue a customer/staff notification and update the mapped calendar event for already-confirmed bookings.
 
