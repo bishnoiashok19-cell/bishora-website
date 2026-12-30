@@ -5,7 +5,7 @@ const err=(code:string,message:string,status:number)=>out({error:{code,message}}
 const str=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
 const makeId=()=> "lsb_"+crypto.randomUUID().replace(/-/g,"");
 const manager=(role:string)=>["business_owner","workspace_admin","manager"].includes(role);
-export async function enqueueLocalBusinessNotifications(db:LocalBookingDb,tenantId:string,bookingId:string,eventType:"local_business.booking.requested"|"local_business.booking.confirmed"|"local_business.booking.rejected"|"local_business.booking.cancelled"){
+export async function enqueueLocalBusinessNotifications(db:LocalBookingDb,tenantId:string,bookingId:string,eventType:"local_business.booking.requested"|"local_business.booking.confirmed"|"local_business.booking.rejected"|"local_business.booking.cancelled"|"local_business.booking.rescheduled"){
  const tenant=await db.prepare("SELECT contact_email AS email,contact_phone AS phone FROM customer_tenants WHERE id=?").bind(tenantId).first<{email:string|null;phone:string|null}>();
  const booking=await db.prepare("SELECT contact FROM customer_local_service_bookings WHERE tenant_id=? AND id=?").bind(tenantId,bookingId).first<{contact:string}>();
  const customerContact=booking?.contact?.trim()||"",payload=JSON.stringify({bookingId}),statements:ReturnType<LocalBookingDb["prepare"]>[]=[];
@@ -111,6 +111,7 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
     db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"local_business.booking.rescheduled","local_service_booking",bookingMatch[1]),
     ...(current.status==="confirmed"?[db.prepare("INSERT OR IGNORE INTO customer_local_business_calendar_sync_jobs(id,tenant_id,booking_id,event_key,event_type) VALUES(?,?,?,?,?)").bind(makeId(),p.tenantId,bookingMatch[1],bookingMatch[1]+":rescheduled","confirmed")]:[]),
    ]);
+   await enqueueLocalBusinessNotifications(db,p.tenantId,bookingMatch[1],"local_business.booking.rescheduled");
    return out({updated:true,rescheduled:true,bookingId:bookingMatch[1],slotId:targetSlotId,status:current.status,externalNotificationSent:false});
   }
   const changed=await db.prepare("UPDATE customer_local_service_bookings SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status IN ('requested','confirmed') AND EXISTS(SELECT 1 FROM customer_local_service_booking_slots s WHERE s.tenant_id=customer_local_service_bookings.tenant_id AND s.id=customer_local_service_bookings.slot_id AND s.status='open')").bind(status,p.tenantId,bookingMatch[1]).run();
