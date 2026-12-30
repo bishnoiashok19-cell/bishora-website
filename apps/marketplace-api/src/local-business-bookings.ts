@@ -55,6 +55,44 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
   await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,"local_business.booking_slot.created","local_service_booking_slot",slotId).run();
   return out({created:true,slotId,status:"open",providerConnected:false},201);
  }
+
+ if(path==="/api/customer/local-business/staff"&&method==="GET"){
+  if(!canRead)return err("FORBIDDEN","Local business staff access denied.",403);
+  if(!manager(p.role))return err("FORBIDDEN","Only workspace managers can view staff assignment availability.",403);
+  const now=new Date().toISOString();
+  const rows=await db.prepare(`SELECT m.id AS staffId,u.display_name AS displayName,u.email,m.role,
+   (SELECT COUNT(*) FROM customer_local_service_booking_slots s WHERE s.tenant_id=m.tenant_id AND s.assigned_staff_id=m.id AND s.status='open' AND s.ends_at>?) AS upcomingSlots,
+   (SELECT COUNT(*) FROM customer_local_service_booking_slots s WHERE s.tenant_id=m.tenant_id AND s.assigned_staff_id=m.id AND s.status='open' AND s.starts_at<=? AND s.ends_at>?) AS currentlyBusy
+   FROM customer_memberships m JOIN customer_users u ON u.id=m.user_id
+   WHERE m.tenant_id=? AND m.status='active' AND m.role IN ('staff','manager')
+   ORDER BY u.display_name,u.email LIMIT 200`).bind(now,now,now,p.tenantId).all();
+  return out({staff:rows.results});
+ }
+ const assignmentMatch=path.match(/^\\/api\\/customer\\/local-business\\/booking-slots\\/([A-Za-z0-9_-]{1,100})\\/assignment$/);
+ if(assignmentMatch&&method==="PATCH"){
+  if(!canConfigure||!manager(p.role))return err("FORBIDDEN","Only workspace managers can assign booking slots to staff.",403);
+  const b=await req.json().catch(()=>null) as Record<string,unknown>|null;
+  const staffId=b?.staffId===null?"":str(b?.staffId,100);
+  if(!b||Object.keys(b).length!==1||!("staffId" in b)||(b.staffId!==null&&(typeof b.staffId!=="string"||!staffId)))return err("VALIDATION_ERROR","Provide one active staffId, or null to unassign the slot.",400);
+  const slot=await db.prepare("SELECT id,starts_at AS startsAt,ends_at AS endsAt,status,assigned_staff_id AS assignedStaffId FROM customer_local_service_booking_slots WHERE tenant_id=? AND id=?").bind(p.tenantId,assignmentMatch[1]).first<{id:string;startsAt:string;endsAt:string;status:string;assignedStaffId:string|null}>();
+  if(!slot)return err("BOOKING_SLOT_NOT_FOUND","Booking slot was not found in this workspace.",404);
+  if(slot.status!=="open")return err("BOOKING_SLOT_NOT_OPEN","Only open booking slots can be assigned.",409);
+  if((slot.assignedStaffId||"")===staffId)return out({updated:false,slotId:slot.id,staffId:staffId||null,message:"Staff assignment is already up to date."});
+  if(staffId){
+   const member=await db.prepare("SELECT id FROM customer_memberships WHERE tenant_id=? AND id=? AND status='active' AND role IN ('staff','manager')").bind(p.tenantId,staffId).first();
+   if(!member)return err("STAFF_NOT_FOUND","Choose an active staff or manager in this workspace.",404);
+   const overlap=await db.prepare("SELECT id FROM customer_local_service_booking_slots WHERE tenant_id=? AND id<>? AND status='open' AND assigned_staff_id=? AND starts_at<? AND ends_at>? LIMIT 1").bind(p.tenantId,slot.id,staffId,slot.endsAt,slot.startsAt).first();
+   if(overlap)return err("STAFF_UNAVAILABLE","This staff member already has an overlapping booking slot.",409);
+  }
+  try{
+   const changed=await db.prepare("UPDATE customer_local_service_booking_slots SET assigned_staff_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE tenant_id=? AND id=? AND status='open'").bind(staffId||null,p.tenantId,slot.id).run();
+   if(!changed.meta.changes)return err("BOOKING_SLOT_NOT_OPEN","The booking slot changed and is no longer available for assignment.",409);
+  }catch{
+   return err("STAFF_UNAVAILABLE","This staff member became unavailable because another overlapping slot was assigned.",409);
+  }
+  await db.prepare("INSERT INTO customer_audit_events(id,tenant_id,actor_user_id,action,resource_type,resource_id) VALUES(?,?,?,?,?,?)").bind(makeId(),p.tenantId,p.userId,staffId?"local_business.staff.assigned":"local_business.staff.unassigned","local_service_booking_slot",slot.id).run();
+  return out({updated:true,slotId:slot.id,staffId:staffId||null,assigned:true});
+ }
  const slotMatch=path.match(/^\/api\/customer\/local-business\/booking-slots\/([A-Za-z0-9_-]{1,100})$/);
  if(slotMatch&&method==="PATCH"){
   if(!canConfigure||!manager(p.role))return err("FORBIDDEN","Only workspace managers can update booking slots.",403);
