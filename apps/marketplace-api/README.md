@@ -61,7 +61,7 @@ Tenant-authenticated workspace routes:
 - `GET|POST /api/customer/local-business/booking-slots` — list/create tenant-owned service availability slots.
 - `PATCH /api/customer/local-business/booking-slots/:id` — open, block or complete a slot (manager only).
 - `GET|POST /api/customer/local-business/bookings` — list booking requests and submit an idempotent request.
-- `PATCH /api/customer/local-business/bookings/:id` — manager-only confirm, reject or cancel.
+- `PATCH /api/customer/local-business/bookings/:id` — manager-only confirm, reject or cancel; pass `{ "slotId": "<replacement-slot-id>" }` to approve a reschedule. Reschedules are audited, queue a customer/staff notification and update the mapped calendar event for already-confirmed bookings.
 
 Public customer AI chat:
 - `POST /api/public/local-business/chat/sessions` — creates a short-lived opaque session only for an active tenant with an assigned, enabled Local Business Agent and staff handoff enabled.
