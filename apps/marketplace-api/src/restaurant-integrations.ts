@@ -148,16 +148,22 @@ async function sendLocalBookingCalendarEvent(env:IntegrationEnv,connection:Conne
  if(connection.provider==="google_calendar"){
   const base="https://www.googleapis.com/calendar/v3/calendars/primary/events";
   if(eventType==="cancelled"){if(existingEventId)await providerRequest(base+"/"+encodeURIComponent(existingEventId),token,{method:"DELETE"});return null}
-  const eventId=(await digest("bishora-local-booking-"+String(booking.id))).slice(0,32);
+  const eventId=existingEventId||(await digest("bishora-local-booking-"+String(booking.id))).slice(0,32);
+  const payload={summary,description,start:{dateTime:start,timeZone:booking.timezone||"Asia/Kolkata"},end:{dateTime:end,timeZone:booking.timezone||"Asia/Kolkata"},extendedProperties:{private:{bishoraLocalBookingId:String(booking.id)}}};
   let data:Record<string,unknown>|null=null;
-  try{data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({id:eventId,summary,description,start:{dateTime:start,timeZone:booking.timezone||"Asia/Kolkata"},end:{dateTime:end,timeZone:booking.timezone||"Asia/Kolkata"},extendedProperties:{private:{bishoraLocalBookingId:String(booking.id)}}})}) as Record<string,unknown>|null}
-  catch(cause){if(!(cause instanceof Error)||cause.message!=="PROVIDER_CONFLICT")throw cause;data=await providerRequest(base+"/"+eventId,token) as Record<string,unknown>|null}
-  return typeof data?.id==="string"?data.id:null;
+  if(existingEventId){
+   data=await providerRequest(base+"/"+encodeURIComponent(existingEventId),token,{method:"PATCH",body:JSON.stringify(payload)}) as Record<string,unknown>|null;
+  }else{
+   try{data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({id:eventId,...payload})}) as Record<string,unknown>|null}
+   catch(cause){if(!(cause instanceof Error)||cause.message!=="PROVIDER_CONFLICT")throw cause;data=await providerRequest(base+"/"+eventId,token,{method:"PATCH",body:JSON.stringify(payload)}) as Record<string,unknown>|null}
+  }
+  return typeof data?.id==="string"?data.id:eventId;
  }
  const base="https://graph.microsoft.com/v1.0/me/events",graphTimeZone=booking.timezone==="Asia/Kolkata"?"India Standard Time":booking.timezone||"UTC";
  if(eventType==="cancelled"){if(existingEventId)await providerRequest(base+"/"+encodeURIComponent(existingEventId),token,{method:"DELETE"});return null}
- const data=await providerRequest(base,token,{method:"POST",body:JSON.stringify({subject:summary,body:{contentType:"text",content:description},start:{dateTime:start,timeZone:graphTimeZone},end:{dateTime:end,timeZone:graphTimeZone},transactionId:"bishora-local-"+String(booking.id)})}) as Record<string,unknown>|null;
- return typeof data?.id==="string"?data.id:null;
+ const payload={subject:summary,body:{contentType:"text",content:description},start:{dateTime:start,timeZone:graphTimeZone},end:{dateTime:end,timeZone:graphTimeZone},transactionId:"bishora-local-"+String(booking.id)};
+ const data=await providerRequest(existingEventId?base+"/"+encodeURIComponent(existingEventId):base,token,{method:existingEventId?"PATCH":"POST",body:JSON.stringify(payload)}) as Record<string,unknown>|null;
+ return typeof data?.id==="string"?data.id:existingEventId;
 }
 function retryDelay(attempt:number){return Math.min(6*60*60,30*Math.pow(2,Math.max(0,attempt-1)))}
 export async function processRestaurantIntegrations(env:IntegrationEnv,limit=20):Promise<{notifications:number;calendar:number}>{
