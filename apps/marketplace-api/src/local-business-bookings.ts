@@ -47,7 +47,7 @@ export async function handleLocalBusinessBookingRoutes(req:Request,db:LocalBooki
    const service=await db.prepare("SELECT id FROM customer_vertical_catalog_records WHERE tenant_id=? AND id=? AND vertical='local_services' AND record_type='service' AND status='active'").bind(p.tenantId,serviceCatalogId).first();
    if(!service)return err("SERVICE_NOT_FOUND","The service is not active in this workspace catalog.",404);
   }
-  if(assignedStaffId){const member=await db.prepare("SELECT id FROM customer_memberships WHERE tenant_id=? AND id=? AND status='active'").bind(p.tenantId,assignedStaffId).first();if(!member)return err("STAFF_NOT_FOUND","Assigned staff member is not active in this workspace.",404);}
+  if(assignedStaffId){const member=await db.prepare("SELECT id FROM customer_memberships WHERE tenant_id=? AND id=? AND status='active' AND role IN ('staff','manager')").bind(p.tenantId,assignedStaffId).first();if(!member)return err("STAFF_NOT_FOUND","Assigned staff member is not active in this workspace.",404);}
   const overlap=await db.prepare("SELECT id FROM customer_local_service_booking_slots WHERE tenant_id=? AND status='open' AND starts_at<? AND ends_at>? AND ((?='' AND assigned_staff_id IS NULL) OR (?<>'' AND assigned_staff_id=?)) LIMIT 1").bind(p.tenantId,endsAt,startsAt,assignedStaffId,assignedStaffId,assignedStaffId).first();
   if(overlap)return err("BOOKING_SLOT_OVERLAP","This staff member already has an overlapping booking slot.",409);
   const slotId=makeId();
