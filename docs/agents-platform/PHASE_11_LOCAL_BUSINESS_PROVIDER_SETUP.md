@@ -58,7 +58,7 @@ When a local service booking is confirmed, a calendar event sync job is queued. 
 
 ## 6. Verification and activation checklist
 
-1. Apply migrations 0023 and 0024 to a disposable local/staging D1 database.
+1. Apply migrations 0023, 0024 and 0025 to a disposable local/staging D1 database.
 2. Verify tenant isolation, idempotent booking requests, slot capacity and assigned-staff overlap constraints.
 3. Verify public chat session expiry, rate limits, transcript encryption and agent enablement checks.
 4. Test AI service lookup, availability lookup, booking request, cancellation handoff and reschedule handoff.
